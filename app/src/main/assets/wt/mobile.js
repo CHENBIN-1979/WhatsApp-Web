@@ -68,7 +68,7 @@
         var d2 = panels[i];
         var ti = d2.getAttribute('data-testid');
         if (ti === 'drawer-fullscreen' || ti === 'drawer-right') continue;
-        if (d2.querySelector('#side') || d2.querySelector('#main')) continue;
+        if (d2.querySelector(':scope > #side') || d2.querySelector(':scope > #main')) continue;
         var open2 = !!d2.querySelector('svg,button,img,input,[role="dialog"],[role="button"]') ||
           ((d2.textContent || '').trim().length > 0);
         if (d2.classList.contains('wtm-panel') !== open2) d2.classList.toggle('wtm-panel', open2);
@@ -82,34 +82,66 @@
       }
 
       var mainNow = !!main;
+      if (last.main && !mainNow) {
+        userUnlocked = false;
+        unlockCompose();
+        try { window.WTNative && WTNative.allowIme(false); } catch (x) {}
+        try { window.WTNative && WTNative.hideKeyboard(); } catch (x) {}
+      }
+      if (mainNow && !last.main) { userUnlocked = false; lockCompose(); }
+      // 锁期间 WA 若重渲染把属性改回来，继续压制（保持不可编辑，直到用户点输入框）
+      if (lockedBox) {
+        if (!lockedBox.isConnected) unlockCompose();
+        else if (lockedBox.getAttribute('contenteditable') !== 'false') {
+          try { lockedBox.setAttribute('contenteditable', 'false'); } catch (x) {}
+        }
+      }
       last.main = mainNow;
     } catch (e) { /* 页面切换瞬间选择器可能落空 */ }
   }
 
-  // 进会话 WA 会自动 focus 输入框弹键盘。上一版三连 setTimeout blur 真机闪烁
-  // （WA 反复重聚焦）。改成 focusin 守卫：只有"用户没主动点过输入框"的自动聚焦才收，
-  // 用户真点了就放行——一次到位，不闪。
-  var lastUserTap = 0;
+  // 键盘不弹且不闪：WA 打开会话会自动 focus 输入框。blur/hide 会和 WA 抢焦点 →
+  // 真机连续闪烁（三连 blur、focusin 守卫都试过，越改越闪）。
+  // 现改为：进会话瞬间把输入框临时设 contenteditable=false（约 1.5s），WA 的
+  // 自动 focus 拿不到可编辑元素 → IME 不弹；用户真点输入框时立刻还原并放行 IME。
+  var lockedBox = null, lockAt = 0, userUnlocked = false;
+  function lockCompose() {
+    if (userUnlocked || lockedBox) return;
+    var m = document.querySelector('#main');
+    if (!m) return;
+    var box = m.querySelector('[contenteditable="true"]');
+    if (!box) return;
+    lockedBox = box; lockAt = Date.now();
+    try { box.setAttribute('contenteditable', 'false'); } catch (x) {}
+  }
+  function unlockCompose() {
+    if (!lockedBox) return;
+    try { lockedBox.setAttribute('contenteditable', 'true'); } catch (x) {}
+    lockedBox = null; lockAt = 0;
+  }
+
+  // 轮询 600ms 太慢：WA 的自动 focus 在 #main 渲染后立刻发生，键盘先弹了我们才锁。
+  // MutationObserver 是微任务，比 React 的被动 effect 早，来得及在 focus 前把
+  // contenteditable 置 false。
+  try {
+    new MutationObserver(function () {
+      if (!lockedBox && !userUnlocked && document.querySelector('#main')) lockCompose();
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  } catch (x) {}
+
   function isMainInput(el) {
     return !!(el && el.closest && el.closest('#main') &&
-      (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'));
+      el.closest('[contenteditable], [role="textbox"], input, textarea'));
   }
   ['pointerdown', 'touchstart'].forEach(function (ev) {
     document.addEventListener(ev, function (e) {
-      if (isMainInput(e.target)) lastUserTap = Date.now();
+      if (isMainInput(e.target)) {
+        userUnlocked = true;
+        unlockCompose();
+        try { window.WTNative && WTNative.allowIme(true); } catch (x) {}
+      }
     }, true);
   });
-  document.addEventListener('focusin', function (e) {
-    if (!isMainInput(e.target)) return;
-    if (Date.now() - lastUserTap < 800) return; // 用户主动点击，保留键盘
-    var t = e.target;
-    setTimeout(function () {
-      if (document.activeElement === t) {
-        try { t.blur(); } catch (x) {}
-        try { window.WTNative && WTNative.hideKeyboard(); } catch (x) {}
-      }
-    }, 0);
-  }, true);
 
   setInterval(poll, 600);
   poll();

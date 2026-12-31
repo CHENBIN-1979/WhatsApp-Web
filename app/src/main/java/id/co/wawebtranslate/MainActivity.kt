@@ -81,7 +81,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "WA译 " + BuildConfig.APP_VERSION
-        webView = WebView(this)
+        webView = WtWebView(this)
         setContentView(webView)
 
         bridge = WtBridge(applicationContext)

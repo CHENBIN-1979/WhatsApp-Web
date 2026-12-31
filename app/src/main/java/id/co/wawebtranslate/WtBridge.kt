@@ -55,6 +55,22 @@ class WtBridge(private val app: Context) {
         }
     }
 
+    /**
+     * IME 放行开关：WtWebView 默认拒绝 onCreateInputConnection（WA 打开会话自动
+     * focus 时键盘不弹、也不和 WA 抢焦点 → 不闪烁）。用户真点输入框时 JS 调
+     * allowIme(true)，放行并立刻把键盘请出来；离开会话时 allowIme(false) 复位。
+     */
+    @JavascriptInterface
+    fun allowIme(on: Boolean) {
+        val wv = webView ?: return
+        (wv as? WtWebView)?.imeAllowed = on
+        if (on) wv.post {
+            val imm = app.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.restartInput(wv)
+            imm.showSoftInput(wv, 0)
+        }
+    }
+
     private val prefs: SharedPreferences =
         app.getSharedPreferences("wt_storage", Context.MODE_PRIVATE)
     private val inflight = ConcurrentHashMap<Int, HttpURLConnection>()
