@@ -3,7 +3,10 @@ package id.co.wawebtranslate
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.os.Message
+import android.util.Log
 import android.view.Menu
 import android.view.MenuItem
 import android.webkit.CookieManager
@@ -28,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var bridge: WtBridge
 
     companion object {
+        const val TAG = "WT"
         const val WA_URL = "https://web.whatsapp.com/"
         // WhatsApp Web 认桌面 UA；WebView 自带 UA 含 "wv" 会被拒
         const val DESKTOP_UA =
@@ -108,6 +112,27 @@ class MainActivity : Activity() {
                 // 本壳不打语音/视频电话（WebView 无 WebRTC），直接拒摄像头/麦克风授权
                 request.deny()
             }
+
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+                // WA 页「轻触链接以打开WhatsApp」等用 window.open/target=_blank 开新窗口，
+                // 不实现本回调会被 WebView 静默丢弃（症状=点击毫无反应）。
+                // 用临时 WebView 捕获新窗口 URL，一律交系统 Intent（whatsapp://→WA，http→浏览器）。
+                Log.i(TAG, "onCreateWindow gesture=$isUserGesture")
+                val temp = WebView(view.context)
+                temp.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+                        dispatchExternal(r.url.toString())
+                        return true
+                    }
+                }
+                try {
+                    (resultMsg.obj as WebView.WebViewTransport).webView = temp
+                    resultMsg.sendToTarget()
+                } catch (e: Exception) {
+                    Log.w(TAG, "onCreateWindow 转交失败: ${e.message}")
+                }
+                return true
+            }
         }
 
         wv.webViewClient = object : WebViewClient() {
@@ -122,14 +147,8 @@ class MainActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
                 if (url.startsWith("http://") || url.startsWith("https://")) return false
-                // whatsapp:// 等非 http 深链（QR 页"轻触链接以打开WhatsApp"=同机配对唯一入口）
-                // WebView 加载不了，必须抛给系统 Intent
-                return try {
-                    startActivity(Intent(Intent.ACTION_VIEW, request.url))
-                    true
-                } catch (_: Exception) {
-                    true
-                }
+                dispatchExternal(url)
+                return true
             }
 
             override fun onPageFinished(view: WebView, url: String) {
@@ -152,6 +171,18 @@ class MainActivity : Activity() {
                     }
                 }
             }
+        }
+    }
+
+    /** 非 http 深链/外链交系统处理（whatsapp://→WA；ActivityNotFound 只记日志不崩） */
+    private fun dispatchExternal(url: String) {
+        Log.i(TAG, "交系统: $url")
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } catch (e: Exception) {
+            Log.w(TAG, "无应用可处理 $url: ${e.message}")
         }
     }
 
