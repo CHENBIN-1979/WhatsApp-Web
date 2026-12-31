@@ -87,6 +87,14 @@ class MainActivity : Activity() {
         WtBridge.live.add(webView)
         setupWebView(webView, bridge)
         webView.loadUrl(WA_URL)
+
+        // 保活：WA译 切后台（去 WhatsApp 输码/扫码）时进程不能被系统冻结
+        KeepAliveService.start(this)
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
     }
 
     private fun setupWebView(wv: WebView, br: WtBridge) {
@@ -241,6 +249,7 @@ class MainActivity : Activity() {
             WtBridge.live.remove(webView)
             webView.destroy()
         }
+        if (isFinishing) KeepAliveService.stop(this)
         super.onDestroy()
     }
 }
