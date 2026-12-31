@@ -1,0 +1,15 @@
+// WA译（WebView 壳 + 注入翻译）— 根构建文件
+// 设计：银行 App 检测无障碍/悬浮窗会与本 APK 冲突，故改走"自带浏览器壳"路线：
+// 系统 WebView 加载 web.whatsapp.com，把 whatsapp-translate-extension 的
+// content.js/background.js 原样注入页面运行，chrome.* 由 shim.js 桥接到原生。
+buildscript {
+    repositories {
+        maven { url 'https://maven.aliyun.com/repository/public' }
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.7.0'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.24'
+    }
+}

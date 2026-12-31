@@ -1,0 +1,39 @@
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+android {
+    namespace 'id.co.wawebtranslate'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'id.co.wawebtranslate'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+        buildConfigField 'String', 'APP_VERSION', "\"${versionName}\""
+    }
+
+    buildFeatures { buildConfig true }
+
+    buildTypes {
+        debug {
+            // debug 默认可安装签名
+        }
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    // 零第三方依赖：纯平台 API（org.json / android.webkit 来自 android.jar）
+}

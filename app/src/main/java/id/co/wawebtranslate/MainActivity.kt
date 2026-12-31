@@ -1,0 +1,198 @@
+package id.co.wawebtranslate
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.view.Menu
+import android.view.MenuItem
+import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * 主界面 = 全屏 WebView 加载 WhatsApp Web（桌面 UA），
+ * 页面加载完成后注入 shim + background + content.css + content.js（"插件"）。
+ */
+class MainActivity : Activity() {
+
+    private lateinit var webView: WebView
+    private lateinit var bridge: WtBridge
+
+    companion object {
+        const val WA_URL = "https://web.whatsapp.com/"
+        // WhatsApp Web 认桌面 UA；WebView 自带 UA 含 "wv" 会被拒
+        const val DESKTOP_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
+    }
+
+    object Assets {
+        @Volatile private var mainBundle: String? = null
+        @Volatile private var popupBundle: String? = null
+
+        private fun read(ctx: Context, path: String): String =
+            ctx.assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
+
+        /** 主页面注入包：shim → background → content.css(转 style) → content.js */
+        fun main(ctx: Context): String = mainBundle ?: synchronized(this) {
+            mainBundle ?: run {
+                val sb = StringBuilder()
+                sb.append(read(ctx, "wt/shim.js")).append("\n;\n")
+                sb.append(read(ctx, "wt/background.js")).append("\n;\n")
+                val css = read(ctx, "wt/content.css")
+                sb.append("(function(){var s=document.createElement('style');s.textContent=")
+                  .append(JSONObject.quote(css))
+                  .append(";(document.head||document.documentElement).appendChild(s);})();\n")
+                sb.append(read(ctx, "wt/content.js"))
+                sb.toString().also { mainBundle = it }
+            }
+        }
+
+        /** 设置页注入包：只有 shim + background（popup.html 里已带 <script> 引 shim/bg，这里兜底） */
+        fun popup(ctx: Context): String = popupBundle ?: synchronized(this) {
+            popupBundle ?: run {
+                (read(ctx, "wt/shim.js") + "\n;\n" + read(ctx, "wt/background.js"))
+                    .also { popupBundle = it }
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        title = "WA译 " + BuildConfig.APP_VERSION
+        webView = WebView(this)
+        setContentView(webView)
+
+        bridge = WtBridge(applicationContext)
+        bridge.webView = webView
+        WtBridge.live.add(webView)
+        setupWebView(webView, bridge)
+        webView.loadUrl(WA_URL)
+    }
+
+    private fun setupWebView(wv: WebView, br: WtBridge) {
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = true
+            userAgentString = DESKTOP_UA
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            cacheMode = WebSettings.LOAD_DEFAULT
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+        wv.addJavascriptInterface(br, "WTNative")
+        // 调试用：chrome://inspect / adb forward 可直连页面 JS（发布版可关）
+        WebView.setWebContentsDebuggingEnabled(true)
+
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest) {
+                // 本壳不打语音/视频电话（WebView 无 WebRTC），直接拒摄像头/麦克风授权
+                request.deny()
+            }
+        }
+
+        wv.webViewClient = object : WebViewClient() {
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                // 渲染进程被系统杀（低内存）→ 重建页面
+                try { view?.destroy() } catch (_: Exception) {}
+                if (view != null) WtBridge.live.remove(view)
+                recreate()
+                return true
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                // 一期：全部留在应用内（wa.me 链接等），不外跳浏览器
+                return false
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                if (!url.startsWith("https://web.whatsapp.com")) return
+                view.evaluateJavascript("window.__wtInjected===true") { v ->
+                    if (v != "true") {
+                        view.evaluateJavascript(Assets.main(view.context)) {
+                            view.evaluateJavascript(
+                                "(function(){return JSON.stringify({chrome:typeof window.chrome,'fetch':typeof window.__wtFetchDone});})()"
+                            ) { ok -> android.util.Log.i("WT", "注入后状态 $url -> $ok") }
+                        }
+                    } else {
+                        android.util.Log.i("WT", "已注入过，跳过 $url")
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------- 菜单 ----------------
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menu.add("设置")
+        menu.add("刷新")
+        menu.add("重新配对")
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        when (item.title.toString()) {
+            "设置" -> startActivity(Intent(this, SettingsActivity::class.java))
+            "刷新" -> {
+                // 强刷整页：WA SPA 内部状态保留，注入守卫会随页面重载自动重来
+                webView.reload()
+            }
+            "重新配对" -> reLink()
+            else -> return super.onOptionsItemSelected(item)
+        }
+        return true
+    }
+
+    /** 清 cookie + 站点数据 + IndexedDB（WA 登录密钥在 IndexedDB），回到扫码界面 */
+    private fun reLink() {
+        Toast.makeText(this, "已清除登录数据，正在重新加载…", Toast.LENGTH_SHORT).show()
+        webView.stopLoading()
+        WtBridge.live.remove(webView)
+        webView.destroy()
+        CookieManager.getInstance().removeAllCookies(null)
+        CookieManager.getInstance().removeSessionCookies(null)
+        android.webkit.WebStorage.getInstance().deleteAllData()
+        // IndexedDB 目录随 WebView 版本变化，两个候选路径都清一次
+        val dataDir = filesDir.parentFile
+        File(dataDir, "app_webkit/Default/IndexedDB").deleteRecursively()
+        File(dataDir, "app_webkit/IndexedDB").deleteRecursively()
+        recreate()
+    }
+
+    // ---------------- 生命周期/返回键 ----------------
+
+    override fun onBackPressed() {
+        if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (::webView.isInitialized) webView.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::webView.isInitialized) webView.onResume()
+    }
+
+    override fun onDestroy() {
+        if (::webView.isInitialized) {
+            WtBridge.live.remove(webView)
+            webView.destroy()
+        }
+        super.onDestroy()
+    }
+}

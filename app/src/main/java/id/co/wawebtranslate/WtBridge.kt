@@ -1,0 +1,183 @@
+package id.co.wawebtranslate
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+
+/**
+ * JS ↔ 原生桥（注册名 WTNative，注入到每个 WebView）。
+ * 为页面里的 shim.js 提供三样东西：
+ *  1. chrome.storage.local 后端 → SharedPreferences（主页面与设置页共享同一份）
+ *  2. 跨域 fetch → HttpURLConnection（绕开 web.whatsapp.com 页面对 API 域的 CORS 限制）
+ *  3. 日志通道
+ * background.js / content.js / popup.js 原样运行，不感知自己不在扩展里。
+ */
+class WtBridge(private val app: Context) {
+
+    companion object {
+        const val TAG = "WT"
+        /** 所有活着的 WebView（storage.onChanged 要广播给每个上下文，模拟扩展多上下文行为） */
+        val live: MutableList<WebView> = Collections.synchronizedList(mutableListOf())
+        val executor = Executors.newCachedThreadPool()
+        val mainHandler = Handler(Looper.getMainLooper())
+
+        fun dispatchChanged(diff: JSONObject) {
+            val js = "window.__wtStorageChanged && __wtStorageChanged(${JSONObject.quote(diff.toString())})"
+            synchronized(live) {
+                for (w in live) {
+                    try { w.evaluateJavascript(js, null) } catch (_: Exception) {}
+                }
+            }
+        }
+    }
+
+    /** fetch 结果要回调到发起它的那个 WebView */
+    @Volatile var webView: WebView? = null
+
+    private val prefs: SharedPreferences =
+        app.getSharedPreferences("wt_storage", Context.MODE_PRIVATE)
+    private val inflight = ConcurrentHashMap<Int, HttpURLConnection>()
+
+    // ---------------- storage ----------------
+
+    private fun keyList(keysJson: String?): List<String>? {
+        if (keysJson == null || keysJson == "null") return null
+        return try {
+            val a = JSONArray(keysJson)
+            (0 until a.length()).map { a.getString(it) }
+        } catch (_: Exception) { null }
+    }
+
+    private fun decode(raw: String): Any =
+        try { JSONObject(raw) } catch (_: Exception) {
+            try { JSONArray(raw) } catch (_: Exception) { raw }
+        }
+
+    /** keysJson = JSON 数组 或 "null"（全取）；返回 {key: value} 的 JSON（value 保持原 JSON 形态） */
+    @JavascriptInterface
+    fun storageGet(keysJson: String?): String {
+        val out = JSONObject()
+        val all = prefs.all
+        val keys = keyList(keysJson) ?: all.keys.toList()
+        for (k in keys) {
+            val raw = all[k] as? String ?: continue
+            out.put(k, decode(raw))
+        }
+        return out.toString()
+    }
+
+    @JavascriptInterface
+    fun storageSet(itemsJson: String) {
+        val obj = JSONObject(itemsJson)
+        val ed = prefs.edit()
+        val diff = JSONObject()
+        for (k in obj.keys()) {
+            val newVal = obj.get(k)
+            val oldRaw = prefs.getString(k, null)
+            val d = JSONObject()
+            d.put("oldValue", if (oldRaw != null) decode(oldRaw) else JSONObject.NULL)
+            d.put("newValue", newVal)
+            diff.put(k, d)
+            ed.putString(k, newVal.toString())
+        }
+        ed.apply()
+        if (diff.length() > 0) mainHandler.post { dispatchChanged(diff) }
+    }
+
+    @JavascriptInterface
+    fun storageRemove(keysJson: String?) {
+        val all = prefs.all
+        val keys = keyList(keysJson) ?: all.keys.toList()
+        val ed = prefs.edit()
+        val diff = JSONObject()
+        for (k in keys) {
+            if (!all.containsKey(k)) continue
+            val d = JSONObject()
+            d.put("oldValue", decode(all[k] as String))
+            d.put("newValue", JSONObject.NULL)
+            diff.put(k, d)
+            ed.remove(k)
+        }
+        ed.apply()
+        if (diff.length() > 0) mainHandler.post { dispatchChanged(diff) }
+    }
+
+    // ---------------- fetch ----------------
+
+    /** reqJson = {url, method, headers:{...}, body:string|null}；结果经 __wtFetchDone(id, json) 回页面 */
+    @JavascriptInterface
+    fun wtFetch(id: Int, reqJson: String) {
+        Log.i(TAG, "wtFetch#$id 收到")
+        executor.execute {
+            val result = JSONObject()
+            var conn: HttpURLConnection? = null
+            try {
+                val req = JSONObject(reqJson)
+                val c = URL(req.getString("url")).openConnection() as HttpURLConnection
+                conn = c
+                c.requestMethod = req.optString("method", "GET")
+                c.connectTimeout = 20000
+                c.readTimeout = 120000
+                c.instanceFollowRedirects = true
+                // 防御：部分简易 OpenAI 兼容代理（如 tcy-mt 的 BaseHTTP 壳）回包无
+                // Content-Length/chunked，keep-alive 下 HttpURLConnection 会死等 EOF。
+                // 强制短连接后按"读到连接关闭"取 body，兼容性最好。
+                c.setRequestProperty("Connection", "close")
+                val headers = req.optJSONObject("headers")
+                if (headers != null) for (k in headers.keys()) {
+                    c.setRequestProperty(k, headers.getString(k))
+                }
+                if (req.has("body") && !req.isNull("body")) {
+                    c.doOutput = true
+                    c.outputStream.use { it.write(req.getString("body").toByteArray(Charsets.UTF_8)) }
+                }
+                val status = c.responseCode
+                val stream = if (status in 200..299) c.inputStream else (c.errorStream ?: c.inputStream)
+                val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                result.put("ok", status in 200..299)
+                result.put("status", status)
+                result.put("body", body)
+            } catch (e: Exception) {
+                Log.w(TAG, "wtFetch#$id 失败: ${reqJson.take(160)} -> ${e.javaClass.simpleName}: ${e.message}")
+                result.put("ok", false)
+                result.put("status", 0)
+                result.put("error", e.javaClass.simpleName + ": " + (e.message ?: ""))
+            } finally {
+                inflight.remove(id)
+                try { conn?.disconnect() } catch (_: Exception) {}
+            }
+            val payload = JSONObject.quote(result.toString())
+            mainHandler.post {
+                val wv = webView
+                if (wv != null) {
+                    try {
+                        wv.evaluateJavascript("window.__wtFetchDone && __wtFetchDone($id, $payload)", null)
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun wtFetchCancel(id: Int) {
+        try { inflight.remove(id)?.disconnect() } catch (_: Exception) {}
+    }
+
+    // ---------------- log ----------------
+
+    @JavascriptInterface
+    fun wtLog(msg: String) {
+        Log.i(TAG, msg)
+    }
+}
