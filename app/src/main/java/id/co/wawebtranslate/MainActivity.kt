@@ -134,6 +134,12 @@ class MainActivity : Activity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 if (!url.startsWith("https://web.whatsapp.com")) return
+                // 排障用：页面可见性变化记进 logcat（TAG=WT），关联失败时
+                // 可判断长连接期间页面是否被切后台/重载过
+                view.evaluateJavascript(
+                    "(function(){if(window.__wtVis)return;window.__wtVis=1;" +
+                        "document.addEventListener('visibilitychange',function(){try{WTNative.wtLog('visibility='+document.visibilityState);}catch(e){}});})()"
+                ) { null }
                 view.evaluateJavascript("window.__wtInjected===true") { v ->
                     if (v != "true") {
                         view.evaluateJavascript(Assets.main(view.context)) {
@@ -193,15 +199,11 @@ class MainActivity : Activity() {
         if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
     }
 
-    override fun onPause() {
-        super.onPause()
-        if (::webView.isInitialized) webView.onPause()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (::webView.isInitialized) webView.onResume()
-    }
+    // 注意：故意不调用 webView.onPause()/pauseTimers()。
+    // 配对流程（点深链跳 WhatsApp / 打开手机扫码）必然把本应用切后台，
+    // 一旦暂停页面 JS，WhatsApp Web 的长连接心跳停摆 → 手机端的关联结果
+    // 推不回来（实测症状：无法关联、扫码无效果）。页面必须全程活着。
+    // 二期用前台服务把这一点做成持久保活。
 
     override fun onDestroy() {
         if (::webView.isInitialized) {
