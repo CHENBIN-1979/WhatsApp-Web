@@ -41,10 +41,17 @@ class MainActivity : Activity() {
         private fun read(ctx: Context, path: String): String =
             ctx.assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
 
-        /** 主页面注入包：shim → background → content.css(转 style) → content.js */
+        /** 主页面注入包：viewport 适配 → shim → background → content.css(转 style) → content.js */
         fun main(ctx: Context): String = mainBundle ?: synchronized(this) {
             mainBundle ?: run {
                 val sb = StringBuilder()
+                // WhatsApp Web 无手机 viewport meta，WebView 按 CSS 原宽排版被裁；
+                // 强制 width=1024 让 WebView 把整个桌面布局缩放到屏宽（可双指放大）。
+                // WA 若改写 viewport，MutationObserver 纠正回来。
+                sb.append("(function(){var W='width=1024';function fit(){var m=document.querySelector('meta[name=\"viewport\"]');")
+                  .append("if(!m){m=document.createElement('meta');m.setAttribute('name','viewport');(document.head||document.documentElement).appendChild(m);}")
+                  .append("if(m.getAttribute('content')!==W)m.setAttribute('content',W);}")
+                  .append("fit();try{new MutationObserver(fit).observe(document.documentElement,{subtree:true,childList:true,attributeFilter:['content']});}catch(e){}})();\n")
                 sb.append(read(ctx, "wt/shim.js")).append("\n;\n")
                 sb.append(read(ctx, "wt/background.js")).append("\n;\n")
                 val css = read(ctx, "wt/content.css")
@@ -113,8 +120,16 @@ class MainActivity : Activity() {
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                // 一期：全部留在应用内（wa.me 链接等），不外跳浏览器
-                return false
+                val url = request.url.toString()
+                if (url.startsWith("http://") || url.startsWith("https://")) return false
+                // whatsapp:// 等非 http 深链（QR 页"轻触链接以打开WhatsApp"=同机配对唯一入口）
+                // WebView 加载不了，必须抛给系统 Intent
+                return try {
+                    startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                    true
+                } catch (_: Exception) {
+                    true
+                }
             }
 
             override fun onPageFinished(view: WebView, url: String) {
