@@ -5,7 +5,7 @@
   margin: 4px 0 2px 0;
   padding: 4px 8px;
   border-radius: 6px;
-  background: rgba(88, 101, 242, 0.09);
+  background: rgba(88, 101, 242, 0.22);
   font-size: var(--wtrans-fs, 15px); /* v1.1.23 弹窗字号可调：content.js 把 --wtrans-fs 挂到 <html> */
   line-height: 1.5;
   width: fit-content;
@@ -15,7 +15,7 @@
 }
 
 .wtrans-out {
-  background: rgba(37, 211, 102, 0.10);
+  background: rgba(37, 211, 102, 0.28);
 }
 
 .wtrans-tag {

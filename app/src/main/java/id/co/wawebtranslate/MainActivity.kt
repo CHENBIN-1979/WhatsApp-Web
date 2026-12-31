@@ -28,6 +28,8 @@ import java.io.File
 class MainActivity : Activity() {
 
     private lateinit var webView: WebView
+    // 网页通话等待用户授予摄像头/麦克风时挂起的 PermissionRequest
+    private var pendingWebPerm: PermissionRequest? = null
     private lateinit var bridge: WtBridge
 
     companion object {
@@ -108,6 +110,10 @@ class MainActivity : Activity() {
             builtInZoomControls = true
             displayZoomControls = false
             cacheMode = WebSettings.LOAD_DEFAULT
+            // 通话铃声/远端音频自动播放不被"须用户手势"策略拦
+            mediaPlaybackRequiresUserGesture = false
+            // 恢复上次的字体缩放
+            textZoom = getSharedPreferences("wt_prefs", MODE_PRIVATE).getInt("text_zoom", 100)
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
         wv.addJavascriptInterface(br, "WTNative")
@@ -116,8 +122,22 @@ class MainActivity : Activity() {
 
         wv.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
-                // 本壳不打语音/视频电话（WebView 无 WebRTC），直接拒摄像头/麦克风授权
-                request.deny()
+                // 网页通话/语音消息需要摄像头/麦克风：先确保运行时权限，再放行 getUserMedia。
+                // （旧注释"WebView 无 WebRTC"不成立：现代 Chromium WebView 自带 WebRTC）
+                runOnUiThread {
+                    val need = mutableListOf<String>()
+                    if (request.resources.any { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE } &&
+                        checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) need += android.Manifest.permission.CAMERA
+                    if (request.resources.any { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE } &&
+                        checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) need += android.Manifest.permission.RECORD_AUDIO
+                    if (need.isEmpty()) request.grant(request.resources)
+                    else {
+                        pendingWebPerm = request
+                        requestPermissions(need.toTypedArray(), 42)
+                    }
+                }
             }
 
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
@@ -197,6 +217,8 @@ class MainActivity : Activity() {
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add("设置")
+        menu.add("字体放大")
+        menu.add("字体缩小")
         menu.add("刷新")
         menu.add("重新配对")
         return true
@@ -205,6 +227,8 @@ class MainActivity : Activity() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.title.toString()) {
             "设置" -> startActivity(Intent(this, SettingsActivity::class.java))
+            "字体放大" -> changeZoom(10)
+            "字体缩小" -> changeZoom(-10)
             "刷新" -> {
                 // 强刷整页：WA SPA 内部状态保留，注入守卫会随页面重载自动重来
                 webView.reload()
@@ -213,6 +237,31 @@ class MainActivity : Activity() {
             else -> return super.onOptionsItemSelected(item)
         }
         return true
+    }
+
+    /** 整页文字缩放（textZoom）：WA Web 无窄屏字号设置，用 WebView 缩放近似“字体改大”。持久化。 */
+    private fun changeZoom(delta: Int) {
+        val prefs = getSharedPreferences("wt_prefs", MODE_PRIVATE)
+        val cur = prefs.getInt("text_zoom", 100)
+        val next = (cur + delta).coerceIn(80, 180)
+        prefs.edit().putInt("text_zoom", next).apply()
+        webView.settings.textZoom = next
+        Toast.makeText(this, "文字缩放 $next%", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 42) {
+            val req = pendingWebPerm
+            pendingWebPerm = null
+            if (req != null) {
+                val all = grantResults.isNotEmpty() &&
+                    grantResults.all { it == android.content.pm.PackageManager.PERMISSION_GRANTED }
+                if (all) req.grant(req.resources) else req.deny()
+            }
+        }
     }
 
     /** 清 cookie + 站点数据 + IndexedDB（WA 登录密钥在 IndexedDB），回到扫码界面 */

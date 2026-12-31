@@ -60,6 +60,43 @@
           ((d.textContent || '').trim().length > 0);
         if (d.classList.contains('wtm-fs') !== open) d.classList.toggle('wtm-fs', open);
       });
+
+      // 标签页面板（动态/通话/频道/社群/设置）：.two 下非列表/非对话/非抽屉的 div，
+      // 有内容时整屏化（桌面它挂 rail 右侧固定宽，单栏下右侧被裁）
+      var panels = document.querySelectorAll('.two > div');
+      for (var i = 0; i < panels.length; i++) {
+        var d2 = panels[i];
+        var ti = d2.getAttribute('data-testid');
+        if (ti === 'drawer-fullscreen' || ti === 'drawer-right') continue;
+        if (d2.querySelector('#side') || d2.querySelector('#main')) continue;
+        var open2 = !!d2.querySelector('svg,button,img,input,[role="dialog"],[role="button"]') ||
+          ((d2.textContent || '').trim().length > 0);
+        if (d2.classList.contains('wtm-panel') !== open2) d2.classList.toggle('wtm-panel', open2);
+        var mid = d2.querySelector('[data-testid="drawer-middle"]');
+        if (mid) {
+          // 空态 viewer 也有图标/文字（"分享动态"空状态），只有真打开某条状态才会挂 img/video；
+          // 按文字/图标判会误判 → 空态全屏盖住列表
+          var midOpen = !!mid.querySelector('img,video,[data-testid="media-canvas"]');
+          if (mid.classList.contains('wtm-mid') !== midOpen) mid.classList.toggle('wtm-mid', midOpen);
+        }
+      }
+
+      // 进会话 WA 会自动聚焦输入框弹键盘；打开瞬间连续三次尝试失焦
+      // （WA 在打开动画后才 focus，一次会落空）。JS blur 不收 IME，须再调原生 hideKeyboard。
+      var mainNow = !!main;
+      if (mainNow && !last.main) {
+        [100, 400, 900].forEach(function (ms) {
+          setTimeout(function () {
+            var ae = document.activeElement;
+            var m = document.querySelector('#main');
+            if (ae && ae !== document.body && m && m.contains(ae)) {
+              ae.blur();
+              try { window.WTNative && WTNative.hideKeyboard(); } catch (e) {}
+            }
+          }, ms);
+        });
+      }
+      last.main = mainNow;
     } catch (e) { /* 页面切换瞬间选择器可能落空 */ }
   }
 

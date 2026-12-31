@@ -45,6 +45,16 @@ class WtBridge(private val app: Context) {
     /** fetch 结果要回调到发起它的那个 WebView */
     @Volatile var webView: WebView? = null
 
+    /** mobile.js 进会话失焦后调用：JS blur() 不会自动收起软键盘，需原生 hideSoftInput */
+    @JavascriptInterface
+    fun hideKeyboard() {
+        val wv = webView ?: return
+        wv.post {
+            val imm = app.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.hideSoftInputFromWindow(wv.windowToken, 0)
+        }
+    }
+
     private val prefs: SharedPreferences =
         app.getSharedPreferences("wt_storage", Context.MODE_PRIVATE)
     private val inflight = ConcurrentHashMap<Int, HttpURLConnection>()
