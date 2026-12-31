@@ -1,0 +1,66 @@
+/* ===== WA译 手机版布局（html.wtm 由 mobile.js 在检测到已登录后挂上）===== */
+
+/* 左图标栏 → 底部标签栏 */
+html.wtm .two { display: block !important; }
+html.wtm .two > header[data-testid="chatlist-header"] {
+  position: fixed !important; top: auto !important; bottom: 0 !important; left: 0 !important;
+  width: 100vw !important; height: 56px !important; z-index: 1200 !important;
+  display: flex !important; flex-direction: row !important; align-items: center !important;
+  justify-content: center !important;
+  border-top: 1px solid var(--conversation-border, rgba(128, 128, 128, .25));
+  background: var(--panel-header-background, #ffffff) !important;
+}
+html.wtm .two > header[data-testid="chatlist-header"] > div {
+  width: auto !important; height: 56px !important;
+  display: flex !important; flex-direction: row !important; align-items: center !important;
+  justify-content: center !important;
+}
+html.wtm .two > header [data-testid="navbar-primary-section"],
+html.wtm .two > header [data-testid="navbar-footer-section"] {
+  display: flex !important; flex-direction: row !important; align-items: center !important;
+  width: auto !important; height: 56px !important;
+}
+html.wtm .two > header [data-testid="navbar-primary-section"] > *,
+html.wtm .two > header [data-testid="navbar-footer-section"] > * { margin: 0 14px !important; }
+/* 图标栏深层容器也是竖排，全部掰成横排 */
+html.wtm .two > header [data-testid="navbar-primary-section"] > div,
+html.wtm .two > header [data-testid="navbar-footer-section"] > div {
+  display: flex !important; flex-direction: row !important; align-items: center !important;
+  width: auto !important; height: 56px !important;
+}
+
+/* 聊天列表列 / 对话列 → 全屏叠放（对话在上） */
+html.wtm .two > div:has(#side),
+html.wtm .two > div:has(#main) {
+  position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important;
+  bottom: 56px !important; width: 100vw !important; max-width: 100vw !important;
+  height: auto !important; background: var(--app-background, #eae6df);
+}
+/* WA 给列表列自带 z-index:200，对话层必须压过它 */
+html.wtm .two > div:has(#main) { z-index: 300 !important; }
+html.wtm .two > div:has(#side) { border: none !important; }
+
+/* 空抽屉容器的 0.57px 左边框在单栏下是一条竖线，去掉 */
+html.wtm [data-testid="drawer-left"],
+html.wtm [data-testid="drawer-middle"] { border: none !important; }
+
+/* 无会话时的 intro 占位列隐藏（列表直接铺满） */
+html.wtm .two > div:has(> section[data-testid="intro-panel"]) { display: none !important; }
+
+/* 右抽屉(联系人信息)/全屏抽屉：mobile.js 检测到有内容时铺满整屏 */
+html.wtm .wtm-fs {
+  position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+  width: 100vw !important; max-width: 100vw !important; height: auto !important; z-index: 1300 !important;
+  background: var(--app-background, #eae6df) !important;
+}
+
+/* 弹窗限宽不超屏 */
+html.wtm [role="dialog"] { max-width: 96vw !important; }
+
+/* 会话头部返回按钮（mobile.js 注入到 #main header 首位） */
+#wtm-backbtn {
+  width: 40px; height: 40px; border-radius: 50%; flex: 0 0 auto; margin-right: 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 28px; line-height: 1; color: var(--primary-strong, #111b21);
+  cursor: pointer; user-select: none; -webkit-user-select: none;
+}

@@ -49,20 +49,19 @@ class MainActivity : Activity() {
         fun main(ctx: Context): String = mainBundle ?: synchronized(this) {
             mainBundle ?: run {
                 val sb = StringBuilder()
-                // WhatsApp Web 无手机 viewport meta，WebView 按 CSS 原宽排版被裁；
-                // 强制 width=1024 让 WebView 把整个桌面布局缩放到屏宽（可双指放大）。
-                // WA 若改写 viewport，MutationObserver 纠正回来。
-                sb.append("(function(){var W='width=1024';function fit(){var m=document.querySelector('meta[name=\"viewport\"]');")
-                  .append("if(!m){m=document.createElement('meta');m.setAttribute('name','viewport');(document.head||document.documentElement).appendChild(m);}")
-                  .append("if(m.getAttribute('content')!==W)m.setAttribute('content',W);}")
-                  .append("fit();try{new MutationObserver(fit).observe(document.documentElement,{subtree:true,childList:true,attributeFilter:['content']});}catch(e){}})();\n")
+                // 手机版布局：viewport 管理 + 单栏 CSS（mobile.js 依据登录态切换
+                // width=1024 缩放 / 设备宽度；WA 改写 viewport 会被轮询纠正）
+                sb.append("(function(){var s=document.createElement('style');s.textContent=")
+                  .append(JSONObject.quote(read(ctx, "wt/mobile.css")))
+                  .append(";(document.head||document.documentElement).appendChild(s);})();\n")
                 sb.append(read(ctx, "wt/shim.js")).append("\n;\n")
                 sb.append(read(ctx, "wt/background.js")).append("\n;\n")
                 val css = read(ctx, "wt/content.css")
                 sb.append("(function(){var s=document.createElement('style');s.textContent=")
                   .append(JSONObject.quote(css))
                   .append(";(document.head||document.documentElement).appendChild(s);})();\n")
-                sb.append(read(ctx, "wt/content.js"))
+                sb.append(read(ctx, "wt/content.js")).append("\n;\n")
+                sb.append(read(ctx, "wt/mobile.js"))
                 sb.toString().also { mainBundle = it }
             }
         }
