@@ -128,7 +128,7 @@ class WtBridge(private val app: Context) {
     /** reqJson = {url, method, headers:{...}, body:string|null}；结果经 __wtFetchDone(id, json) 回页面 */
     @JavascriptInterface
     fun wtFetch(id: Int, reqJson: String) {
-        Log.i(TAG, "wtFetch#$id 收到")
+        Log.i(TAG, "wtFetch#$id 收到 ${try { JSONObject(reqJson).optString("url").take(120) } catch (_: Exception) { "" }}")
         executor.execute {
             val result = JSONObject()
             var conn: HttpURLConnection? = null
@@ -154,7 +154,25 @@ class WtBridge(private val app: Context) {
                 }
                 val status = c.responseCode
                 val stream = if (status in 200..299) c.inputStream else (c.errorStream ?: c.inputStream)
-                val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                // 响应体硬上限 8MB：桥只服务 API/翻译类小响应；WA 后台会 fetch 大媒体，
+                // 全量读进字符串再 evaluateJavascript 会直接 OOM（实测 135MB 崩进程）
+                val MAX_BYTES = 8 * 1024 * 1024
+                val body = stream?.use { s ->
+                    val r = s.bufferedReader(Charsets.UTF_8)
+                    val sb = StringBuilder()
+                    val cbuf = CharArray(8192)
+                    var total = 0
+                    var n = r.read(cbuf)
+                    while (n != -1) {
+                        total += n
+                        if (total > MAX_BYTES) {
+                            throw java.io.IOException("response exceeds 8MB cap")
+                        }
+                        sb.append(cbuf, 0, n)
+                        n = r.read(cbuf)
+                    }
+                    sb.toString()
+                } ?: ""
                 result.put("ok", status in 200..299)
                 result.put("status", status)
                 result.put("body", body)
@@ -167,13 +185,20 @@ class WtBridge(private val app: Context) {
                 inflight.remove(id)
                 try { conn?.disconnect() } catch (_: Exception) {}
             }
-            val payload = JSONObject.quote(result.toString())
-            mainHandler.post {
+            val payload = try {
+                JSONObject.quote(result.toString())
+            } catch (t: Throwable) {
+                Log.w(TAG, "wtFetch#$id 结果序列化失败(${t.javaClass.simpleName})")
+                null
+            }
+            if (payload != null) mainHandler.post {
                 val wv = webView
                 if (wv != null) {
                     try {
                         wv.evaluateJavascript("window.__wtFetchDone && __wtFetchDone($id, $payload)", null)
-                    } catch (_: Exception) {}
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "wtFetch#$id 回投失败(${t.javaClass.simpleName})")
+                    }
                 }
             }
         }

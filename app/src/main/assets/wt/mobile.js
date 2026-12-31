@@ -81,24 +81,35 @@
         }
       }
 
-      // 进会话 WA 会自动聚焦输入框弹键盘；打开瞬间连续三次尝试失焦
-      // （WA 在打开动画后才 focus，一次会落空）。JS blur 不收 IME，须再调原生 hideKeyboard。
       var mainNow = !!main;
-      if (mainNow && !last.main) {
-        [100, 400, 900].forEach(function (ms) {
-          setTimeout(function () {
-            var ae = document.activeElement;
-            var m = document.querySelector('#main');
-            if (ae && ae !== document.body && m && m.contains(ae)) {
-              ae.blur();
-              try { window.WTNative && WTNative.hideKeyboard(); } catch (e) {}
-            }
-          }, ms);
-        });
-      }
       last.main = mainNow;
     } catch (e) { /* 页面切换瞬间选择器可能落空 */ }
   }
+
+  // 进会话 WA 会自动 focus 输入框弹键盘。上一版三连 setTimeout blur 真机闪烁
+  // （WA 反复重聚焦）。改成 focusin 守卫：只有"用户没主动点过输入框"的自动聚焦才收，
+  // 用户真点了就放行——一次到位，不闪。
+  var lastUserTap = 0;
+  function isMainInput(el) {
+    return !!(el && el.closest && el.closest('#main') &&
+      (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'));
+  }
+  ['pointerdown', 'touchstart'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) {
+      if (isMainInput(e.target)) lastUserTap = Date.now();
+    }, true);
+  });
+  document.addEventListener('focusin', function (e) {
+    if (!isMainInput(e.target)) return;
+    if (Date.now() - lastUserTap < 800) return; // 用户主动点击，保留键盘
+    var t = e.target;
+    setTimeout(function () {
+      if (document.activeElement === t) {
+        try { t.blur(); } catch (x) {}
+        try { window.WTNative && WTNative.hideKeyboard(); } catch (x) {}
+      }
+    }, 0);
+  }, true);
 
   setInterval(poll, 600);
   poll();

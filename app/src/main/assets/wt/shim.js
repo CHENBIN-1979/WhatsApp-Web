@@ -40,7 +40,11 @@
     var u = null;
     try { u = new URL(url, location.href); } catch (e) {}
     var sameOrigin = u && location.origin !== 'null' && u.origin === location.origin;
-    if (!sameOrigin && N.wtFetch) {
+    // Meta 自家 CDN（静态资源/voip WASM/媒体）都带 CORS 头，且多为二进制：
+    // 走原生 fetch。桥按文本读响应，100MB 级 WASM 走桥既损坏又 OOM（实测崩溃）。
+    // 只有第三方翻译 API（可能缺 CORS）才值得绕原生桥。
+    var metaHost = u && /(^|\.)(whatsapp\.net|whatsapp\.com|wa\.me|fbcdn\.net|facebook\.net|messenger\.com|instagram\.com)$/.test(u.hostname);
+    if (!sameOrigin && !metaHost && N.wtFetch) {
       return new Promise(function (resolve, reject) {
         if (opts.signal && opts.signal.aborted) {
           return reject(new DOMException('Aborted', 'AbortError'));

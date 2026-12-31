@@ -14,6 +14,7 @@ import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -176,6 +177,111 @@ class MainActivity : Activity() {
                 if (url.startsWith("http://") || url.startsWith("https://")) return false
                 dispatchExternal(url)
                 return true
+            }
+
+            /**
+             * 拦截 web.whatsapp.com 主文档：
+             * 1) 剥掉 CSP 响应头（WA 的 script-src 要 nonce，我们注入的 inline shim 会被拦；
+             *    自家壳内剥 CSP 只影响自身安全边界，可接受）；
+             * 2) 在 <head> 后插一段 shim：给 getSupportedConstraints() 补 voiceActivity=true。
+             *    WebView 的 mediaDevices 缺 voiceActivity（桌面 Chrome 有），WA Web 用它判
+             *    "浏览器不支持通话"，通话按钮直接 disabled——补上后按钮可用。
+             */
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val url = request.url.toString()
+                if (!request.isForMainFrame || !url.startsWith(WA_URL)) return null
+                return try {
+                    val conn = java.net.URL(url).openConnection() as javax.net.ssl.HttpsURLConnection
+                    conn.connectTimeout = 15000
+                    conn.readTimeout = 30000
+                    conn.setRequestProperty("User-Agent", DESKTOP_UA)
+                    conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+                    conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+                    // Meta 服务器校验 Sec-Fetch-*：缺了直接 400（实测）
+                    conn.setRequestProperty("Sec-Fetch-Site", "none")
+                    conn.setRequestProperty("Sec-Fetch-Mode", "navigate")
+                    conn.setRequestProperty("Sec-Fetch-Dest", "document")
+                    conn.setRequestProperty("Sec-Fetch-User", "?1")
+                    conn.setRequestProperty("Upgrade-Insecure-Requests", "1")
+                    CookieManager.getInstance().getCookie(url)?.let { conn.setRequestProperty("Cookie", it) }
+                    conn.connect()
+                    val code = conn.responseCode
+                    if (code != 200) {
+                        // 非 200 不硬透传（会让 WebView 显示错误页），交回原生网络栈重试
+                        Log.w(TAG, "主文档拦截得到 HTTP $code，交回 WebView 直连")
+                        try { conn.disconnect() } catch (_: Exception) {}
+                        return null
+                    }
+                    conn.headerFields["Set-Cookie"]?.forEach { ck ->
+                        CookieManager.getInstance().setCookie(url, ck) { }
+                    }
+                    // 关键：透传 COOP/COEP——WA 靠它们让页面 crossOriginIsolated，
+                    // 页面才有 SharedArrayBuffer；WA 通话能力检测缺 SAB 直接禁用通话按钮。
+                    // CSP 不透传（否则我们注入的 inline shim 会被 nonce 拦）。
+                    val fwd = mutableMapOf<String, String>()
+                    for (k in listOf("Cross-Origin-Opener-Policy", "Cross-Origin-Embedder-Policy",
+                                     "Cross-Origin-Resource-Policy")) {
+                        conn.headerFields[k]?.firstOrNull()?.let { fwd[k] = it }
+                    }
+                    val ins = conn.inputStream
+                    // 读到 <head ...> 闭合为止（上限 256KB），在其后插 shim，保持 doctype 在最前防 quirks
+                    val buf = java.io.ByteArrayOutputStream()
+                    val chunk = ByteArray(8192)
+                    var insertAt = -1
+                    var n = ins.read(chunk)
+                    while (n != -1) {
+                        buf.write(chunk, 0, n)
+                        if (insertAt < 0) {
+                            val s = String(buf.toByteArray(), Charsets.ISO_8859_1)
+                            val i = s.indexOf("<head", ignoreCase = true)
+                            if (i >= 0) {
+                                val c = s.indexOf('>', i)
+                                if (c >= 0) insertAt = c + 1
+                            }
+                        }
+                        if (insertAt >= 0 || buf.size() > 262144) break
+                        n = ins.read(chunk)
+                    }
+                    val head = buf.toByteArray()
+                    val pre = if (insertAt >= 0) head.copyOfRange(0, insertAt) else head
+                    val post = if (insertAt >= 0) head.copyOfRange(insertAt, head.size) else ByteArray(0)
+                    val shim = "<script>(function(){try{var md=navigator.mediaDevices;" +
+                        "if(md&&!md.__wtCallShim){md.__wtCallShim=1;" +
+                        "var o=md.getSupportedConstraints.bind(md);" +
+                        "md.getSupportedConstraints=function(){var c=o();c.voiceActivity=true;return c};}}" +
+                        "catch(e){}" +
+                        // WA 通话检测要求 window.SharedArrayBuffer（WebView 无 COI，SAB 不存在）。
+                        // 用 ArrayBuffer 冒充：实测本 WebView 的 Atomics 支持非共享视图、
+                        // WebAssembly.Memory({shared:true}) 也能建，冒充可行
+                        "try{if(typeof window.SharedArrayBuffer===\"undefined\")window.SharedArrayBuffer=window.ArrayBuffer}catch(e){}" +
+                        // WebView 的 UA-CH 品牌露馅（Android WebView/mobile:true/fullVersionList 空），
+                        // WA Web 用它判浏览器 → 伪装成桌面 Chrome（必须在 WA bundle 执行前）
+                        "try{if(navigator.userAgentData&&navigator.userAgentData.brands&&" +
+                        "navigator.userAgentData.brands.some(function(b){return /webview/i.test(b.brand)})){" +
+                        "var brands=[{brand:'Chromium',version:'125'},{brand:'Google Chrome',version:'125'},{brand:'Not-A.Brand',version:'24'}];" +
+                        "var fake={brands:brands,mobile:false,platform:'Windows'," +
+                        "getHighEntropyValues:function(){return Promise.resolve({architecture:'x86',bitness:'64',model:''," +
+                        "platformVersion:'15.0.0',uaFullVersion:'125.0.0.0'," +
+                        "fullVersionList:[{brand:'Chromium',version:'125.0.0.0'},{brand:'Google Chrome',version:'125.0.0.0'}," +
+                        "{brand:'Not-A.Brand',version:'24.0.0.0'}],brands:brands,mobile:false,platform:'Windows',ua:navigator.userAgent})}," +
+                        "toJSON:function(){return{brands:brands,mobile:false,platform:'Windows'}}};" +
+                        "Object.defineProperty(navigator,'userAgentData',{value:fake,configurable:true});}}" +
+                        "catch(e){}})();</script>"
+                    val body = java.io.SequenceInputStream(
+                        java.util.Collections.enumeration(
+                            listOf(
+                                pre.inputStream(),
+                                shim.byteInputStream(Charsets.UTF_8),
+                                post.inputStream(),
+                                ins
+                            )
+                        )
+                    )
+                    WebResourceResponse("text/html", "utf-8", 200, "OK", fwd, body)
+                } catch (e: Exception) {
+                    Log.w(TAG, "主文档拦截失败(${e.message})，交回 WebView 直连")
+                    null
+                }
             }
 
             override fun onPageFinished(view: WebView, url: String) {

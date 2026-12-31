@@ -80,6 +80,18 @@ html.wtm .wtm-panel > [data-testid="drawer-middle"].wtm-mid {
    灯箱在 #main 外不受影响，点开仍可看原图 */
 html.wtm #main img { max-width: 210px !important; }
 
+/* 通话界面：桌面是右下角小浮窗（预览卡），手机上会溢到屏外。
+   预览卡钉在屏内底部；真接通后的全屏通话层铺满 */
+html.wtm [data-testid="voip_outgoing_loading_preview_wrapper"] {
+  position: fixed !important; top: auto !important; bottom: 64px !important;
+  left: 8px !important; right: 8px !important; width: auto !important;
+  max-width: 420px !important; margin: 0 auto !important; z-index: 1500 !important;
+}
+html.wtm [data-testid="call"], html.wtm [data-testid="voip-screen"] {
+  position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+  width: 100vw !important; height: 100vh !important; z-index: 1500 !important;
+}
+
 /* 弹窗限宽不超屏 */
 html.wtm [role="dialog"] { max-width: 96vw !important; }
 

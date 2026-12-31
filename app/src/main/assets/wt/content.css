@@ -5,7 +5,8 @@
   margin: 4px 0 2px 0;
   padding: 4px 8px;
   border-radius: 6px;
-  background: rgba(88, 101, 242, 0.22);
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.08); /* 白底在白/浅绿气泡上仍可辨边界 */
   font-size: var(--wtrans-fs, 15px); /* v1.1.23 弹窗字号可调：content.js 把 --wtrans-fs 挂到 <html> */
   line-height: 1.5;
   width: fit-content;
@@ -15,7 +16,7 @@
 }
 
 .wtrans-out {
-  background: rgba(37, 211, 102, 0.28);
+  background: transparent; /* 译文文字直接落在白底行上，不再叠绿底 */
 }
 
 .wtrans-tag {
