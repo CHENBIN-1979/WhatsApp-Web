@@ -96,6 +96,17 @@ html.wtm button[aria-label="新聊天"] * { color: #fff !important; }
 }
 #wtm-comm-menu .wtm-comm-menu-item:active { background: rgba(0, 0, 0, .06); }
 
+/* 聊天页顶部 ⚙ 的应用菜单（v0.4.2：原原生标题栏 ⋮ 菜单项挪到这里） */
+#wtm-app-menu {
+  position: fixed !important; right: 8px !important; top: 52px !important; z-index: 2200 !important;
+  min-width: 170px; padding: 6px 0; background: #fff; border-radius: 8px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, .22);
+}
+#wtm-app-menu .wtm-app-menu-item {
+  padding: 10px 18px; font-size: 15px; color: #111b21; cursor: pointer; white-space: nowrap;
+}
+#wtm-app-menu .wtm-app-menu-item:active { background: rgba(0, 0, 0, .06); }
+
 /* 聊天列表列 / 对话列 → 全屏叠放（对话在上） */
 html.wtm .two > div:has(#side),
 html.wtm .two > div:has(#main) {

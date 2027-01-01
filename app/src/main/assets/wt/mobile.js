@@ -209,11 +209,10 @@
         var sb = document.createElement('button');
         sb.id = 'wtm-settings-btn';
         sb.textContent = '\u2699';
-        sb.title = '设置';
-        sb.addEventListener('click', function () {
-          var self = document.querySelector('header[data-testid="chatlist-header"] button[aria-label="自己"]');
-          if (self) self.click();
-        });
+        sb.title = '菜单';
+        // v0.4.2：原生标题栏及其 ⋮ 菜单已删除 → 原 ⋮ 的 5 项（设置/字体放大/字体缩小/
+        // 刷新/重新配对）挪到这个 ⚙ 菜单里；原「点齿轮直接开 WA 设置」保留为最后一项
+        sb.addEventListener('click', function (e) { e.stopPropagation(); toggleAppMenu(); });
         // 插到头部 ⋮ 菜单同一行的 flex 容器里（原版那行是 摄像头+⋮）
         var menu = rh.querySelector('button[aria-label="菜单"]');
         var flex = menu ? menu.closest('div.x78zum5') : null; // x78zum5 = WA 的 display:flex
@@ -330,6 +329,49 @@
         break;
       }
     }
+  }
+
+  // 聊天页顶部 ⚙ 的应用菜单（v0.4.2：原原生标题栏 ⋮ 的菜单项搬到这里）
+  var appMenuEl = null, appMenuDocBound = false;
+  function closeAppMenu() {
+    if (appMenuEl) { try { appMenuEl.remove(); } catch (x) {} appMenuEl = null; }
+  }
+  function appAct(name) {
+    try { window.WTNative && WTNative.appAction(name); } catch (x) {}
+  }
+  function bindAppMenuOutside() {
+    if (appMenuDocBound) return;
+    appMenuDocBound = true;
+    document.addEventListener('pointerdown', function (ev) {
+      if (!appMenuEl) return;
+      var g = document.getElementById('wtm-settings-btn');
+      if (g && (ev.target === g || (g.contains && g.contains(ev.target)))) return;
+      if (!appMenuEl.contains(ev.target)) closeAppMenu();
+    }, true);
+  }
+  function toggleAppMenu() {
+    if (appMenuEl) { closeAppMenu(); return; }
+    var items = [
+      ['设置', function () { appAct('appSettings'); }],
+      ['字体放大', function () { appAct('zoomIn'); }],
+      ['字体缩小', function () { appAct('zoomOut'); }],
+      ['刷新', function () { appAct('reload'); }],
+      ['重新配对', function () { appAct('relink'); }],
+      ['WhatsApp 设置', function () { openSettings(); }]
+    ];
+    appMenuEl = document.createElement('div');
+    appMenuEl.id = 'wtm-app-menu';
+    for (var i = 0; i < items.length; i++) {
+      (function (it) {
+        var row = document.createElement('div');
+        row.className = 'wtm-app-menu-item';
+        row.textContent = it[0];
+        row.addEventListener('click', function () { closeAppMenu(); it[1](); });
+        appMenuEl.appendChild(row);
+      })(items[i]);
+    }
+    document.body.appendChild(appMenuEl);
+    bindAppMenuOutside();
   }
 
   try {

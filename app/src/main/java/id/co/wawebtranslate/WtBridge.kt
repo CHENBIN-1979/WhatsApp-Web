@@ -45,6 +45,15 @@ class WtBridge(private val app: Context) {
     /** fetch 结果要回调到发起它的那个 WebView */
     @Volatile var webView: WebView? = null
 
+    /** 网页 ⚙ 菜单触发的原生动作（appSettings/zoomIn/zoomOut/reload/relink） */
+    @Volatile var appActionHandler: ((String) -> Unit)? = null
+
+    @JavascriptInterface
+    fun appAction(name: String) {
+        val h = appActionHandler ?: return
+        try { h(name) } catch (_: Exception) {}
+    }
+
     /** mobile.js 进会话失焦后调用：JS blur() 不会自动收起软键盘，需原生 hideSoftInput */
     @JavascriptInterface
     fun hideKeyboard() {

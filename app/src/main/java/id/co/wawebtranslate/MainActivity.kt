@@ -80,12 +80,25 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "WA译 " + BuildConfig.APP_VERSION
+        // v0.4.2：去掉原生标题栏（黑色 WA译 0.4.1）——主题改 NoActionBar，
+        // 原 ⋮ 菜单项（设置/字体放大/字体缩小/刷新/重新配对）挪到网页里聊天页顶部 ⚙
         webView = WtWebView(this)
         setContentView(webView)
 
         bridge = WtBridge(applicationContext)
         bridge.webView = webView
+        // 网页 ⚙ 菜单 → 原生动作
+        bridge.appActionHandler = { action ->
+            runOnUiThread {
+                when (action) {
+                    "appSettings" -> startActivity(Intent(this, SettingsActivity::class.java))
+                    "zoomIn" -> changeZoom(10)
+                    "zoomOut" -> changeZoom(-10)
+                    "reload" -> webView.reload()
+                    "relink" -> reLink()
+                }
+            }
+        }
         WtBridge.live.add(webView)
         setupWebView(webView, bridge)
         webView.loadUrl(WA_URL)
@@ -320,30 +333,8 @@ class MainActivity : Activity() {
     }
 
     // ---------------- 菜单 ----------------
-
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add("设置")
-        menu.add("字体放大")
-        menu.add("字体缩小")
-        menu.add("刷新")
-        menu.add("重新配对")
-        return true
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        when (item.title.toString()) {
-            "设置" -> startActivity(Intent(this, SettingsActivity::class.java))
-            "字体放大" -> changeZoom(10)
-            "字体缩小" -> changeZoom(-10)
-            "刷新" -> {
-                // 强刷整页：WA SPA 内部状态保留，注入守卫会随页面重载自动重来
-                webView.reload()
-            }
-            "重新配对" -> reLink()
-            else -> return super.onOptionsItemSelected(item)
-        }
-        return true
-    }
+    // v0.4.2：原生标题栏/⋮ 菜单已删除（主题 NoActionBar），
+    // 菜单项改由网页里聊天页顶部 ⚙ 菜单触发 → WtBridge.appAction(name) → 这里处理。
 
     /** 整页文字缩放（textZoom）：WA Web 无窄屏字号设置，用 WebView 缩放近似“字体改大”。持久化。 */
     private fun changeZoom(delta: Int) {
