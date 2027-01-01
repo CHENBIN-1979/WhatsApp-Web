@@ -154,9 +154,10 @@ html.wtm .wtm-panel > [data-testid="drawer-middle"].wtm-mid {
   width: 100% !important; z-index: 10 !important; background: var(--app-background, #eae6df) !important;
 }
 
-/* 会话内图片/转发大图限尺寸（桌面按 330px+ 排版，手机上占屏太大）。
-   灯箱在 #main 外不受影响，点开仍可看原图 */
-html.wtm #main img { max-width: 210px !important; }
+/* v0.4.5：图片按气泡宽度自动缩放。原有一条 #main img{max-width:210px}
+   （v0.3.1 为压「转发大图」加的）把所有图片压成 210px、气泡里大片留白，
+   用户反馈「横图片未自动缩放」。去掉硬限制，交给 WA 自然尺寸（411 宽下 240px，紧贴气泡）。 */
+html.wtm #main img { max-width: 100% !important; }
 
 /* 通话界面：桌面是右下角小浮窗（预览卡），手机上会溢到屏外。
    预览卡钉在屏内底部；真接通后的全屏通话层铺满 */
