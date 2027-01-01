@@ -213,6 +213,10 @@ html.wtm #main footer [data-wtm-compose]::before {
 }
 /* 图标/输入框抬到背景层之上（行本身不设背景，不会盖住聊天底图） */
 html.wtm #main footer [data-wtm-compose] > * { position: relative; z-index: 1; }
+/* WA 给表情槽/回形针/话筒自己设了 align-self:flex-end（贴底）。话筒 52 高贴底后
+   刚好落在中心线上，40 高的表情和回形针就被压低 6px（用户实测「不在同一中心线」）
+   → 统一强制居中。 */
+html.wtm #main footer [data-wtm-compose] > * { align-self: center !important; }
 /* 原版顺序：表情(最左) → 输入 → 回形针 → 相机 → 绿色麦克风(胶囊外) */
 html.wtm #main footer [data-wtm-compose] > [data-wtm-role="emoji"] { order: 1; flex: 0 0 auto !important; }
 html.wtm #main footer [data-wtm-compose] > [data-wtm-role="input"]  { order: 2; flex: 1 1 auto !important; min-width: 0; }
