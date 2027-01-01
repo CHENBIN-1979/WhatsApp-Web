@@ -277,9 +277,14 @@ html.wtm #main footer { background-color: #f5f1eb !important; }
    mobile.js 的 styleRecorder() 打 data-wtm-rec / data-wtm-rec-role，这里用 grid 重排。 */
 html.wtm #main footer [data-wtm-compose]:has([aria-label="暂停录制"]),
 html.wtm #main footer [data-wtm-compose]:has([aria-label="继续录制"]) {
-  padding: 30px 14px 17px !important;   /* 原版实测：上 30 / 下 17 */
   min-height: auto !important;
+  margin-left: 0 !important;            /* 原版卡片铺满全宽（WA 自带 12px 边距） */
+  margin-right: 0 !important;
 }
+/* 录音中：时间在左，原版 x=23.7 */
+html.wtm #main footer [data-wtm-compose]:has([aria-label="暂停录制"]) { padding: 30px 23px 17px !important; }
+/* 暂停后：▶ 在左（图标自带内缩），左内边距 11 让 ▶ 落在 x≈33（原版 32） */
+html.wtm #main footer [data-wtm-compose]:has([aria-label="继续录制"]) { padding: 30px 11px 17px !important; }
 html.wtm #main footer [data-wtm-compose]:has([aria-label="暂停录制"])::before,
 html.wtm #main footer [data-wtm-compose]:has([aria-label="继续录制"])::before {
   right: 0 !important; top: 0 !important; bottom: 0 !important;
@@ -312,6 +317,15 @@ html.wtm #main footer [data-wtm-rec-role="timer"] div[role="timer"][class] {
 html.wtm #main footer [data-wtm-rec-role="timer"] > span > div {
   display: flex !important; width: 100% !important; align-items: center !important;
   justify-content: space-between !important;
+  margin-left: 0 !important; margin-right: 0 !important; padding-left: 0 !important;
+}
+/* ▶ 图标：WA 的 ic-play-arrow-filled 是窄三角（9.7 宽），原版 16.4 宽 → 横向拉 1.69 倍 */
+html.wtm #main footer [data-wtm-rec-role="timer"] [aria-label="播放"] svg {
+  transform: scaleX(1.69) !important; transform-origin: left center !important;
+}
+/* 没有「阅后即删」时 time 行铺满三列（原版自聊会话时间靠右贴边） */
+html.wtm #main footer [data-wtm-rec]:not(:has([data-wtm-rec-role="once"])) [data-wtm-rec-role="timer"] {
+  grid-column: 1 / 4 !important;
 }
 
 /* 下行：垃圾桶 淡粉圆 */
@@ -369,3 +383,7 @@ html.wtm #main footer [data-wtm-rec-role="once"] button { width: 40px !important
    在粉圆外面画出一圈绿线（用户反馈「外围有明显灰色线条」的同类问题）→ 关掉输入条按钮的焦点环 */
 html.wtm #main footer button:focus,
 html.wtm #main footer button:focus-visible { outline: none !important; }
+
+/* v0.5.13 点话筒时卡片高度突变会整屏抖一下 → 平滑过渡 + 页面底色 */
+html.wtm, html.wtm body { background-color: #f5f1eb !important; }
+html.wtm #main footer [data-wtm-compose] { transition: padding 140ms ease-out, margin 140ms ease-out; }

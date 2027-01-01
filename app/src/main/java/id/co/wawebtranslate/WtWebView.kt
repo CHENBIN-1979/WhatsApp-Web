@@ -17,6 +17,11 @@ class WtWebView(context: Context) : WebView(context) {
     @Volatile
     var imeAllowed: Boolean = false
 
+    init {
+        // 底色调成聊天底色：录音卡片高度突变时 WebView 要重排，默认白底会闪一下白屏
+        setBackgroundColor(0xFFF5F1EB.toInt())
+    }
+
     override fun onCreateInputConnection(outAttrs: EditorInfo?): InputConnection? {
         android.util.Log.i("WT", "onCreateInputConnection imeAllowed=$imeAllowed")
         if (!imeAllowed) return null
