@@ -187,3 +187,56 @@ html.wtm #main header button[aria-label="搜索"] { display: none !important; }
   cursor: pointer; user-select: none; -webkit-user-select: none;
 }
 #wtm-backbtn svg { width: 24px; height: 24px; display: block; fill: currentColor; }
+
+/* ===== v0.5.5 底部输入条对齐原版手机 WhatsApp =====
+   原版：白色胶囊（表情 + 输入框 + 回形针 + 相机）+ 胶囊外右侧一个绿色实心圆麦克风。
+   WA Web 是平铺一行（附加/表情/输入/麦克风），既没胶囊也不是绿圆。
+   mobile.js 给那一行打 data-wtm-compose、给每个子元素打 data-wtm-role，视觉在这里做。
+   麦克风用绝对定位移出胶囊：footer 本身是 position:relative、行是 static、父层
+   overflow:visible（CDP 实测），所以锚在 footer 上右下角。 */
+html.wtm #main footer [data-wtm-compose] {
+  position: static !important;
+  background: #ffffff;
+  border-radius: 999px;
+  margin-right: 66px; /* 右侧留空给胶囊外的麦克风 */
+  padding: 5px 10px !important;
+  min-height: 44px;
+  align-items: center;
+  box-shadow: 0 1px 3px rgba(11, 20, 26, 0.16);
+}
+/* 原版顺序：表情(最左) → 输入 → 回形针 → 相机；麦克风脱离文档流 */
+html.wtm #main footer [data-wtm-compose] > [data-wtm-role="emoji"] { order: 1; flex: 0 0 auto !important; }
+html.wtm #main footer [data-wtm-compose] > [data-wtm-role="input"]  { order: 2; flex: 1 1 auto !important; min-width: 0; }
+html.wtm #main footer [data-wtm-compose] > [data-wtm-role="attach"] { order: 3; flex: 0 0 auto; }
+html.wtm #main footer [data-wtm-compose] > #wtm-cam-btn            { order: 4; }
+html.wtm #main footer [data-wtm-compose] > [data-wtm-role="mic"] {
+  order: 5;
+  position: absolute !important; right: 12px; bottom: 6px;
+  width: 52px; height: 52px;
+  display: flex !important; align-items: center; justify-content: center;
+}
+/* 绿色实心圆（空输入=麦克风，打字后 WA 把它换成发送键，原版同样是绿圆） */
+html.wtm #main footer [data-wtm-role="mic"] button {
+  width: 52px !important; height: 52px !important;
+  min-width: 52px !important; min-height: 52px !important;
+  border-radius: 50% !important;
+  background: #25d366 !important;
+  color: #ffffff !important;
+  display: flex !important; align-items: center; justify-content: center;
+  box-shadow: 0 1px 3px rgba(11, 20, 26, 0.24);
+}
+html.wtm #main footer [data-wtm-role="mic"] svg,
+html.wtm #main footer [data-wtm-role="mic"] path { fill: #ffffff !important; }
+/* 注意：不要给 mic 的 span 上 background-color —— WA 这几层 span 是布局容器，
+   涂白会在绿圆里盖出一个白方块（v0.5.5 首版踩过），图标颜色只走 svg fill。 */
+html.wtm #main footer [data-wtm-role="mic"] span { background-color: transparent !important; }
+
+/* 注入的相机按钮（Web 端 composer 原本没有相机入口） */
+#wtm-cam-btn {
+  width: 40px; height: 40px; border-radius: 50%; flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--icon-strong, #54656f);
+  cursor: pointer; user-select: none; -webkit-user-select: none;
+}
+#wtm-cam-btn:active { background: rgba(11, 20, 26, 0.06); }
+#wtm-cam-btn svg { width: 24px; height: 24px; display: block; fill: currentColor; }

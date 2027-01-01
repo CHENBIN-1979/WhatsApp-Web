@@ -466,6 +466,98 @@
     }
   }
 
+  // ---- 底部输入条对齐原版手机 WhatsApp（v0.5.5）----
+  // 原版：白色胶囊（表情 + 输入 + 回形针 + 相机）+ 胶囊外右侧绿色实心圆麦克风。
+  // WA Web 是平铺一行（附加/表情/输入/麦克风）。这里只打标记（视觉在 mobile.css），
+  // 外加两件事：① 注入相机按钮（Web 端 composer 没有相机入口），点击 = 开附件面板并
+  // 自动点「相机」，面板里没有相机项就停在面板不误发；② 占位文案「输入消息」→「发消息」。
+  // 角色识别优先用 svg <title>（ic-attach-file / wds-ic-sticker-smiley / ic-mic / ic-send），
+  // aria-label 只作兜底 —— 换语言时 aria 会变，svg title 不会。
+  var CAM_PATH = 'M12 15.2c1.77 0 3.2-1.43 3.2-3.2s-1.43-3.2-3.2-3.2-3.2 1.43-3.2 3.2 ' +
+    '1.43 3.2 3.2 3.2zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 ' +
+    '15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z';
+  var _composerAt = 0;
+
+  function styleComposer() {
+    var now = Date.now();
+    if (now - _composerAt < 250) return; // 观察器很密，节流
+    _composerAt = now;
+    var mains = document.querySelectorAll('#main footer');
+    if (!mains.length) return;
+    var f = mains[mains.length - 1];
+    var inp = f.querySelector('[data-testid="conversation-compose-box-input"]');
+    if (!inp) return;
+    // flex 行 = 同时装着图标和输入框、可见子元素 >=3 的最近祖先（实测在输入框上方 2 层）
+    var row = inp;
+    while (row && row !== f) {
+      var rcs = getComputedStyle(row), n = 0;
+      for (var i = 0; i < row.children.length; i++) if (row.children[i].getBoundingClientRect().width > 2) n++;
+      if ((rcs.display === 'flex' || rcs.display === 'grid') && n >= 3) break;
+      row = row.parentElement;
+    }
+    if (!row || row === f) return;
+    if (row.getAttribute('data-wtm-compose') !== '1') row.setAttribute('data-wtm-compose', '1');
+
+    var kids = [];
+    for (var k = 0; k < row.children.length; k++) {
+      var c = row.children[k];
+      if (c.id === 'wtm-cam-btn') continue;
+      if (c.getBoundingClientRect().width > 2) kids.push(c);
+    }
+    if (kids.length < 3) return;
+    for (var j = 0; j < kids.length; j++) {
+      var el = kids[j], key = '';
+      var ti = el.querySelector('svg title');
+      if (ti) key += ti.textContent;
+      var btn = el.querySelector('button,[role="button"]');
+      if (btn && btn.getAttribute('aria-label')) key += '|' + btn.getAttribute('aria-label');
+      var role;
+      if (key.indexOf('ic-mic') >= 0 || key.indexOf('ic-send') >= 0 || key.indexOf('语音') >= 0 || key.indexOf('发送') >= 0) role = 'mic';
+      else if (key.indexOf('attach') >= 0 || key.indexOf('附加') >= 0) role = 'attach';
+      else if (key.indexOf('smiley') >= 0 || key.indexOf('表情') >= 0) role = 'emoji';
+      else if (el.contains(inp)) role = 'input';
+      else role = el.getBoundingClientRect().x < 60 ? 'attach' : 'other';
+      if (el.getAttribute('data-wtm-role') !== role) el.setAttribute('data-wtm-role', role);
+    }
+
+    if (!document.getElementById('wtm-cam-btn')) {
+      var cam = document.createElement('div');
+      cam.id = 'wtm-cam-btn';
+      cam.setAttribute('role', 'button');
+      cam.setAttribute('tabindex', '0');
+      cam.title = '相机';
+      cam.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="' + CAM_PATH + '"/></svg>';
+      cam.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var at = row.querySelector('[data-wtm-role="attach"] button, [data-wtm-role="attach"] [role="button"]');
+        if (!at) return;
+        at.click();
+        setTimeout(function () {
+          var items = document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]');
+          for (var m = 0; m < items.length; m++) {
+            var txt = (items[m].textContent || '').trim();
+            if (txt.indexOf('相机') >= 0 || /camera/i.test(txt)) { items[m].click(); return; }
+          }
+        }, 300);
+      });
+      row.appendChild(cam);
+    }
+
+    // 占位文案：Web「输入消息」/「输入要向“X”发送的消息」→ 原版「发消息」。
+    // 占位节点是盖在输入框上的绝对定位层（x10l6tqk x13vifvy…），在行内但不在
+    // [data-testid=conversation-compose-box-input] 里 → 必须扫整个 footer；
+    // 护栏：跳过 contenteditable（用户真打的字不能被改掉）。
+    var phs = f.querySelectorAll('div,span');
+    for (var p = 0; p < phs.length; p++) {
+      var pe = phs[p];
+      if (pe.children.length) continue;
+      if (pe.getAttribute('contenteditable') || pe.isContentEditable) continue;
+      var tx = (pe.textContent || '').trim();
+      if (tx !== '输入消息' && tx.indexOf('输入要向') !== 0) continue;
+      if (tx !== '发消息') pe.textContent = '发消息';
+    }
+  }
+
   try {
     new MutationObserver(function () {
       syncLock();
@@ -473,6 +565,7 @@
       try { enhanceMenu(); } catch (x) {}
       try { ensureCommunityMenuBtn(); } catch (x) {}
       try { fitMedia(); } catch (x) {}
+      try { styleComposer(); } catch (x) {}
     })
       .observe(document.documentElement, { childList: true, subtree: true });
   } catch (x) {}
