@@ -83,6 +83,7 @@
 
       var mainNow = !!main;
       syncLock();
+      try { enhanceChrome(); } catch (x) {}
       last.main = mainNow;
     } catch (e) { /* 页面切换瞬间选择器可能落空 */ }
   }
@@ -184,8 +185,67 @@
     }
   }
 
+  // ---- 原版风格的小部件（v0.4.0）----
+  // 1) 4 个主标签加 data-wtm-label（CSS ::after 显示 聊天/更新/社群/通话）
+  // 2) 原版 4 标签没有「自己」，隐藏后 WA 设置没了入口 → 在聊天列表头部注入 ⚙ 按钮，
+  //    点击=点隐藏的「自己」按钮
+  // 3) 原版把频道放在「更新」页里 → 动态面板头部注入「频道」入口，点击=点隐藏的「频道」按钮
+  var TAB_LABELS = { '对话': '聊天', '动态': '更新', '社群': '社群', '通话': '通话' };
+  function enhanceChrome() {
+    var hdr = document.querySelector('header[data-testid="chatlist-header"]');
+    if (hdr) {
+      var bs = hdr.querySelectorAll('button[aria-label]');
+      for (var i = 0; i < bs.length; i++) {
+        var lab = TAB_LABELS[bs[i].getAttribute('aria-label')];
+        if (lab && bs[i].getAttribute('data-wtm-label') !== lab) bs[i].setAttribute('data-wtm-label', lab);
+      }
+    }
+    if (!document.getElementById('wtm-settings-btn')) {
+      var nc = document.querySelector('button[aria-label="新聊天"]');
+      var rh = nc ? nc.closest('header') : null;
+      if (rh) {
+        var sb = document.createElement('button');
+        sb.id = 'wtm-settings-btn';
+        sb.textContent = '\u2699';
+        sb.title = '设置';
+        sb.addEventListener('click', function () {
+          var self = document.querySelector('header[data-testid="chatlist-header"] button[aria-label="自己"]');
+          if (self) self.click();
+        });
+        // 插到头部 ⋮ 菜单同一行的 flex 容器里（原版那行是 摄像头+⋮）
+        var menu = rh.querySelector('button[aria-label="菜单"]');
+        var flex = menu ? menu.closest('div.x78zum5') : null; // x78zum5 = WA 的 display:flex
+        if (flex) flex.insertBefore(sb, flex.firstChild);
+        else if (menu && menu.parentElement) menu.parentElement.insertBefore(sb, menu);
+        else rh.appendChild(sb);
+      }
+    }
+    if (!document.getElementById('wtm-channels-entry')) {
+      var titles = document.querySelectorAll('.two > div.wtm-panel [data-testid="drawer-title-body"]');
+      for (var j = 0; j < titles.length; j++) {
+        if ((titles[j].textContent || '').trim() === '动态') {
+          var row = titles[j].parentElement;
+          if (row) {
+            var chip = document.createElement('div');
+            chip.id = 'wtm-channels-entry';
+            chip.textContent = '频道';
+            chip.addEventListener('click', function () {
+              var ch = document.querySelector('header[data-testid="chatlist-header"] button[aria-label="频道"]');
+              if (ch) ch.click();
+            });
+            row.appendChild(chip);
+          }
+          break;
+        }
+      }
+    }
+  }
+
   try {
-    new MutationObserver(function () { syncLock(); })
+    new MutationObserver(function () {
+      syncLock();
+      try { enhanceChrome(); } catch (x) {}
+    })
       .observe(document.documentElement, { childList: true, subtree: true });
   } catch (x) {}
 
