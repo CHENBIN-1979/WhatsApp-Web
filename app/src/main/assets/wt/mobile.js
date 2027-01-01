@@ -537,8 +537,11 @@
     var f = mains[mains.length - 1];
     var pause = f.querySelector('[aria-label="暂停录制"], [aria-label="继续录制"]');
     if (!pause) {
+      // 暂停↔继续切换时 WA 会瞬时移除按钮：只要「取消/发送」还在就保留标记，
+      // 否则整卡片会掉一帧布局（用户看到椭圆背景瞬间变成长方形）
+      if (f.querySelector('[aria-label="取消"]') || f.querySelector('[aria-label="发送"]')) return;
       var old = f.querySelector('[data-wtm-rec]');
-      if (old) old.removeAttribute('data-wtm-rec');
+      if (old) { old.removeAttribute('data-wtm-rec'); old.removeAttribute('data-wtm-rec-paused'); }
       return;
     }
     var del = f.querySelector('[aria-label="取消"]');

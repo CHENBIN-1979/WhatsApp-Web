@@ -282,7 +282,7 @@ html.wtm #main footer [data-wtm-compose]:has([aria-label="继续录制"]) {
   margin-right: 0 !important;
 }
 /* 录音中：时间在左，原版 x=23.7 */
-html.wtm #main footer [data-wtm-compose]:has([aria-label="暂停录制"]) { padding: 30px 23px 17px !important; }
+html.wtm #main footer [data-wtm-compose]:has([aria-label="暂停录制"]) { padding: 30px 21px 17px !important; }
 /* 暂停后：▶ 在左（图标自带内缩），左内边距 11 让 ▶ 落在 x≈33（原版 32） */
 html.wtm #main footer [data-wtm-compose]:has([aria-label="继续录制"]) { padding: 30px 21px 17px !important; }
 html.wtm #main footer [data-wtm-compose]:has([aria-label="暂停录制"])::before,
@@ -367,7 +367,9 @@ html.wtm #main footer [data-wtm-rec][data-wtm-rec-paused="1"] [data-wtm-rec-role
 html.wtm #main footer [data-wtm-rec][data-wtm-rec-paused="1"] [data-wtm-rec-role="pause"] path { fill: #166140 !important; }
 html.wtm #main footer [data-wtm-rec-role="pause"] button::after {
   content: '暂停'; font-size: 17px; font-weight: 500; white-space: nowrap !important;
-  /* WA 自带 button::after 是绝对定位的涟漪层，会盖在图标上 → 改回正常流 */
+  /* WA 自带 button::after 是绝对定位的涟漪层（按下时 background rgba(234,0,56,.1) 红色叠加），
+     改回正常流后这层红会被挤到文字底下 → 必须同时清掉背景，否则「暂停/继续」字底有粉红 */
+  background: transparent !important;
   position: static !important; width: auto !important;
   left: auto !important; right: auto !important; top: auto !important; bottom: auto !important;
   transform: none !important;
@@ -396,3 +398,32 @@ html.wtm #main footer button:focus-visible { outline: none !important; }
 /* v0.5.13 点话筒时卡片高度突变会整屏抖一下 → 平滑过渡 + 页面底色 */
 html.wtm, html.wtm body { background-color: #f5f1eb !important; }
 html.wtm #main footer [data-wtm-compose] { transition: padding 140ms ease-out, margin 140ms ease-out; }
+
+/* v0.5.15 胶囊直接按 aria-label 命中（不依赖 JS 打标记）：WA 在暂停↔继续切换时会重建按钮
+   节点，等 styleRecorder() 补标记的那一帧胶囊没有圆角/底色 → 椭圆瞬间变长方形 */
+html.wtm #main footer button[aria-label="暂停录制"],
+html.wtm #main footer button[aria-label="继续录制"] {
+  width: 100% !important; height: 52px !important; border-radius: 26px !important;
+  display: flex !important; align-items: center !important; justify-content: center !important;
+  gap: 10px !important; flex-direction: row !important;
+  background: #f6f5f3 !important; color: #0b141a !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+html.wtm #main footer button[aria-label="继续录制"] { background: #d8fdd2 !important; color: #166140 !important; }
+html.wtm #main footer button[aria-label="继续录制"] svg,
+html.wtm #main footer button[aria-label="继续录制"] path { fill: #166140 !important; }
+html.wtm #main footer button[aria-label="暂停录制"]::after { content: '暂停'; }
+html.wtm #main footer button[aria-label="继续录制"]::after { content: '继续'; }
+html.wtm #main footer button[aria-label="暂停录制"]::after,
+html.wtm #main footer button[aria-label="继续录制"]::after {
+  font-size: 17px; font-weight: 500; white-space: nowrap !important;
+  background: transparent !important;   /* 同上：清掉 WA 按下态红色叠加层 */
+  position: static !important; width: auto !important; height: auto !important; line-height: 1 !important;
+  left: auto !important; right: auto !important; top: auto !important; bottom: auto !important;
+  transform: none !important;
+}
+/* 垃圾桶/发送同样去掉触摸高亮 */
+html.wtm #main footer [data-wtm-rec-role="del"] button,
+html.wtm #main footer [data-wtm-rec-role="send"] button,
+html.wtm #main footer button[aria-label="取消"],
+html.wtm #main footer button[aria-label="发送"] { -webkit-tap-highlight-color: transparent !important; }
