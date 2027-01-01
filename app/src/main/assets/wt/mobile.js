@@ -466,6 +466,67 @@
     }
   }
 
+  // ---- 相机：默认后置 + 翻转按钮（v0.5.6）----
+  // WA Web 的 getUserMedia 不传 facingMode → Android WebView 给前置，且它自己的拍照
+  // 界面没有翻转键（用户实测反馈）。这里 ① 包装 getUserMedia，默认按 _wtmFacing 请求；
+  // ② 相机界面（页面上出现可见 <video>）挂一个翻转按钮，切换 facing 并换流。
+  // facingMode 用 ideal 不用 exact：设备没有该摄像头时 exact 会直接抛错。
+  var _wtmFacing = 'environment';
+  try {
+    var _md = navigator.mediaDevices;
+    if (_md && !_md.__wtmPatched) {
+      var _origGUM = _md.getUserMedia ? _md.getUserMedia.bind(_md) : null;
+      if (_origGUM) {
+        _md.getUserMedia = function (c) {
+          try {
+            if (c && c.video) {
+              var v = (typeof c.video === 'object' && c.video) ? c.video : {};
+              c = { audio: c.audio, video: Object.assign({}, v, { facingMode: { ideal: _wtmFacing } }) };
+            }
+          } catch (e) {}
+          return _origGUM(c);
+        };
+        _md.__wtmPatched = true;
+      }
+    }
+  } catch (e) {}
+
+  var FLIP_PATH = 'M12 6V3L8 7l4 4V8c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46' +
+    'C19.54 17.03 20 15.57 20 14c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8' +
+    'L5.24 9.74C4.46 10.97 4 12.43 4 14c0 4.42 3.58 8 8 8v3l4-4-4-4v3z';
+
+  function enhanceCamera() {
+    // 找可见的相机预览 <video>（WA 的拍照界面）
+    var vid = null, vids = document.querySelectorAll('video');
+    for (var i = 0; i < vids.length; i++) {
+      var r = vids[i].getBoundingClientRect();
+      if (r.width > 120 && r.height > 120) { vid = vids[i]; break; }
+    }
+    var btn = document.getElementById('wtm-flip-btn');
+    if (!vid) { if (btn) btn.remove(); return; }
+    if (btn) return;
+    btn = document.createElement('div');
+    btn.id = 'wtm-flip-btn';
+    btn.setAttribute('role', 'button');
+    btn.title = '翻转摄像头';
+    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="' + FLIP_PATH + '"/></svg>';
+    btn.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      _wtmFacing = _wtmFacing === 'environment' ? 'user' : 'environment';
+      var v = null, vs = document.querySelectorAll('video');
+      for (var k = 0; k < vs.length; k++) {
+        var rr = vs[k].getBoundingClientRect();
+        if (rr.width > 120 && rr.height > 120) { v = vs[k]; break; }
+      }
+      if (!v || !v.srcObject) return;
+      try { v.srcObject.getTracks().forEach(function (t) { t.stop(); }); } catch (x) {}
+      navigator.mediaDevices.getUserMedia({ video: true, audio: false }).then(function (s) {
+        v.srcObject = s;
+      }).catch(function () {});
+    });
+    document.body.appendChild(btn);
+  }
+
   // ---- 底部输入条对齐原版手机 WhatsApp（v0.5.5）----
   // 原版：白色胶囊（表情 + 输入 + 回形针 + 相机）+ 胶囊外右侧绿色实心圆麦克风。
   // WA Web 是平铺一行（附加/表情/输入/麦克风）。这里只打标记（视觉在 mobile.css），
@@ -565,6 +626,7 @@
       try { enhanceMenu(); } catch (x) {}
       try { ensureCommunityMenuBtn(); } catch (x) {}
       try { fitMedia(); } catch (x) {}
+      try { enhanceCamera(); } catch (x) {}
       try { styleComposer(); } catch (x) {}
     })
       .observe(document.documentElement, { childList: true, subtree: true });

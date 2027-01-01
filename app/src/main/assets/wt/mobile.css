@@ -188,30 +188,39 @@ html.wtm #main header button[aria-label="搜索"] { display: none !important; }
 }
 #wtm-backbtn svg { width: 24px; height: 24px; display: block; fill: currentColor; }
 
-/* ===== v0.5.5 底部输入条对齐原版手机 WhatsApp =====
+/* ===== v0.5.6 底部输入条对齐原版手机 WhatsApp =====
    原版：白色胶囊（表情 + 输入框 + 回形针 + 相机）+ 胶囊外右侧一个绿色实心圆麦克风。
-   WA Web 是平铺一行（附加/表情/输入/麦克风），既没胶囊也不是绿圆。
-   mobile.js 给那一行打 data-wtm-compose、给每个子元素打 data-wtm-role，视觉在这里做。
-   麦克风用绝对定位移出胶囊：footer 本身是 position:relative、行是 static、父层
-   overflow:visible（CDP 实测），所以锚在 footer 上右下角。 */
+   v0.5.5 把麦克风绝对定位到 footer，结果和胶囊中心线差几像素（用户实测反馈）→
+   v0.5.6 改成：胶囊画在行的 ::before 背景层上，麦克风留在 flex 正常流里由
+   align-items:center 居中，两者同高同中心线，不再靠手调坐标。
+   mobile.js 负责打 data-wtm-compose / data-wtm-role 标记。 */
 html.wtm #main footer [data-wtm-compose] {
-  position: static !important;
+  position: relative !important;
+  background: transparent !important;
+  min-height: 52px;
+  align-items: center;
+}
+/* 胶囊背景层：右侧留 66px 给外面的绿圆；上下各收 5px（行本身带 WA 的内边距，
+   收到 53px 才和 52px 的圆钮等高，否则胶囊显得比话筒胖一圈） */
+html.wtm #main footer [data-wtm-compose]::before {
+  content: '';
+  position: absolute;
+  left: 0; right: 66px; top: 5px; bottom: 5px;
   background: #ffffff;
   border-radius: 999px;
-  margin-right: 66px; /* 右侧留空给胶囊外的麦克风 */
-  padding: 5px 10px !important;
-  min-height: 44px;
-  align-items: center;
   box-shadow: 0 1px 3px rgba(11, 20, 26, 0.16);
+  z-index: 0;
 }
-/* 原版顺序：表情(最左) → 输入 → 回形针 → 相机；麦克风脱离文档流 */
+/* 图标/输入框抬到背景层之上（行本身不设背景，不会盖住聊天底图） */
+html.wtm #main footer [data-wtm-compose] > * { position: relative; z-index: 1; }
+/* 原版顺序：表情(最左) → 输入 → 回形针 → 相机 → 绿色麦克风(胶囊外) */
 html.wtm #main footer [data-wtm-compose] > [data-wtm-role="emoji"] { order: 1; flex: 0 0 auto !important; }
 html.wtm #main footer [data-wtm-compose] > [data-wtm-role="input"]  { order: 2; flex: 1 1 auto !important; min-width: 0; }
 html.wtm #main footer [data-wtm-compose] > [data-wtm-role="attach"] { order: 3; flex: 0 0 auto; }
 html.wtm #main footer [data-wtm-compose] > #wtm-cam-btn            { order: 4; }
 html.wtm #main footer [data-wtm-compose] > [data-wtm-role="mic"] {
   order: 5;
-  position: absolute !important; right: 12px; bottom: 6px;
+  flex: 0 0 auto !important;
   width: 52px; height: 52px;
   display: flex !important; align-items: center; justify-content: center;
 }
@@ -240,3 +249,14 @@ html.wtm #main footer [data-wtm-role="mic"] span { background-color: transparent
 }
 #wtm-cam-btn:active { background: rgba(11, 20, 26, 0.06); }
 #wtm-cam-btn svg { width: 24px; height: 24px; display: block; fill: currentColor; }
+
+/* 相机界面的翻转按钮（原版在快门右边；WA 网页版没有这个键） */
+#wtm-flip-btn {
+  position: fixed; right: 20px; bottom: 34px; z-index: 9999;
+  width: 52px; height: 52px; border-radius: 50%;
+  background: rgba(11, 20, 26, 0.55); color: #ffffff;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; user-select: none; -webkit-user-select: none;
+}
+#wtm-flip-btn:active { background: rgba(11, 20, 26, 0.75); }
+#wtm-flip-btn svg { width: 28px; height: 28px; display: block; fill: currentColor; }
