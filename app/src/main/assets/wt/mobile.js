@@ -84,6 +84,8 @@
       var mainNow = !!main;
       syncLock();
       try { enhanceChrome(); } catch (x) {}
+      try { enhanceMenu(); } catch (x) {}
+      try { ensureCommunityMenuBtn(); } catch (x) {}
       last.main = mainNow;
     } catch (e) { /* 页面切换瞬间选择器可能落空 */ }
   }
@@ -241,10 +243,101 @@
     }
   }
 
+  // ---- 对齐原版的 ⋮ 菜单（v0.4.1）----
+  // 原版四个页面的 ⋮ 菜单最后都有「设置」；WA Web 的菜单没有（聊天: 新建群组/已加星标消息/
+  // 选择对话/应用锁/退出；更新: 动态隐私；通话: 选择通话/清除通话记录；社群: 没有 ⋮）。
+  // 做法：菜单打开时克隆最后一个 menuitem 追加「设置」，点击 = 点隐藏的「自己」按钮。
+  function openSettings() {
+    var self = document.querySelector('header[data-testid="chatlist-header"] button[aria-label="自己"]');
+    if (self) self.click();
+  }
+  function closeWaMenu() {
+    try {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+    } catch (x) {}
+  }
+  function enhanceMenu() {
+    var items = document.querySelectorAll('[role="menuitem"]');
+    if (!items.length) return;
+    // 只在 WA 原生菜单里插（我们自己建的项也有 role=menuitem，别重复插）
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].getAttribute('aria-label') === '设置') return;
+    }
+    var last = items[items.length - 1];
+    var wrap = last.parentElement;            // span[role=none]
+    var list = wrap ? wrap.parentElement : null;
+    if (!list) return;
+    // v0.4.1 修：原来 cloneNode(WA 的菜单项) 后 React 重渲染会把克隆项文字洗成相邻项
+    // （实测通话菜单变成「⚙选择通话」+原项变「设置」）。改成自建 DOM + 内联样式。
+    var span = document.createElement('span');
+    span.setAttribute('role', 'none');
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.setAttribute('role', 'menuitem');
+    btn.setAttribute('aria-label', '设置');
+    btn.style.cssText = 'display:flex;align-items:center;gap:16px;width:100%;padding:9px 24px;' +
+      'background:none;border:0;font-size:13.5px;color:#0a0a0a;text-align:left;cursor:pointer;box-sizing:border-box;';
+    var ico = document.createElement('span');
+    ico.textContent = '\u2699';
+    ico.style.cssText = 'font-size:16px;line-height:16px;width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;';
+    var lbl = document.createElement('span');
+    lbl.textContent = '设置';
+    btn.appendChild(ico);
+    btn.appendChild(lbl);
+    btn.addEventListener('click', function (ev) {
+      ev.preventDefault(); ev.stopPropagation();
+      closeWaMenu();
+      setTimeout(openSettings, 80);
+    });
+    span.appendChild(btn);
+    list.appendChild(span);
+  }
+
+  // 社群页：WA Web 社群面板没有 ⋮ 按钮 → 注入一个（原版社群页有 ⋮：活动/设置）
+  var commMenuEl = null;
+  function closeCommMenu() {
+    if (commMenuEl) { try { commMenuEl.remove(); } catch (x) {} commMenuEl = null; }
+  }
+  function toggleCommMenu() {
+    if (commMenuEl) { closeCommMenu(); return; }
+    commMenuEl = document.createElement('div');
+    commMenuEl.id = 'wtm-comm-menu';
+    var it = document.createElement('div');
+    it.className = 'wtm-comm-menu-item';
+    it.textContent = '设置';
+    it.addEventListener('click', function () { closeCommMenu(); openSettings(); });
+    commMenuEl.appendChild(it);
+    document.body.appendChild(commMenuEl);
+    setTimeout(function () {
+      document.addEventListener('pointerdown', function (ev) {
+        if (commMenuEl && !commMenuEl.contains(ev.target)) closeCommMenu();
+      }, { once: true, capture: true });
+    }, 0);
+  }
+  function ensureCommunityMenuBtn() {
+    if (document.getElementById('wtm-comm-menu-btn')) return;
+    var titles = document.querySelectorAll('.two > div.wtm-panel [data-testid="drawer-title-body"]');
+    for (var i = 0; i < titles.length; i++) {
+      if ((titles[i].textContent || '').trim() === '社群') {
+        var row = titles[i].parentElement;
+        if (!row) continue;
+        var b = document.createElement('button');
+        b.id = 'wtm-comm-menu-btn';
+        b.textContent = '\u22ee';
+        b.title = '菜单';
+        b.addEventListener('click', function (e) { e.stopPropagation(); toggleCommMenu(); });
+        row.appendChild(b);
+        break;
+      }
+    }
+  }
+
   try {
     new MutationObserver(function () {
       syncLock();
       try { enhanceChrome(); } catch (x) {}
+      try { enhanceMenu(); } catch (x) {}
+      try { ensureCommunityMenuBtn(); } catch (x) {}
     })
       .observe(document.documentElement, { childList: true, subtree: true });
   } catch (x) {}
