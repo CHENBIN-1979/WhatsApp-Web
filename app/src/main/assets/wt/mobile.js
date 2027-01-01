@@ -87,6 +87,7 @@
       try { enhanceChrome(); } catch (x) {}
       try { enhanceMenu(); } catch (x) {}
       try { ensureCommunityMenuBtn(); } catch (x) {}
+      try { fitMedia(); } catch (x) {}
       last.main = mainNow;
     } catch (e) { /* 页面切换瞬间选择器可能落空 */ }
   }
@@ -374,15 +375,49 @@
     bindAppMenuOutside();
   }
 
+  // v0.4.6：WA 给图片/相册写死像素尺寸（image-thumb 宽 330px、相册 grid 列 165px×2），
+  // 是按桌面逻辑算的 —— 360 CSS 宽的手机上 65+330=395>360 → 右侧被裁（时间戳/号码/相册右列
+  // 看不见）。这里按视口宽度等比缩：相册整块 CSS zoom；单图按比例缩 image-thumb 内联宽高。
+  function fitMedia() {
+    if (!document.querySelector('#main')) return;
+    var maxW = Math.max(120, window.innerWidth - 84);
+    // 相册：内部 grid 列宽写死 px，只能在整块上 zoom（zoom 后 gBCR 仍报原宽，天然幂等）
+    var albums = document.querySelectorAll('#main [data-testid="media-album"]');
+    for (var i = 0; i < albums.length; i++) {
+      var a = albums[i];
+      var aw = a.getBoundingClientRect().width;
+      if (!(aw > 0)) continue;
+      var z = aw > maxW ? (maxW / aw) : 1;
+      var zs = String(Math.round(z * 1000) / 1000);
+      if (a.style.zoom !== zs) {
+        try { a.style.zoom = zs; } catch (x) {}
+      }
+    }
+    // 单图（不在相册里的 image-thumb）
+    var thumbs = document.querySelectorAll('#main [data-testid="image-thumb"]');
+    for (var j = 0; j < thumbs.length; j++) {
+      var el = thumbs[j];
+      if (el.closest && el.closest('[data-testid="media-album"]')) continue;
+      var w = parseFloat(el.style.width);
+      var h = parseFloat(el.style.height);
+      if (!(w > 0) || w <= maxW) continue;
+      var k = maxW / w;
+      el.style.width = Math.round(w * k) + 'px';
+      if (h > 0) el.style.height = Math.round(h * k) + 'px';
+    }
+  }
+
   try {
     new MutationObserver(function () {
       syncLock();
       try { enhanceChrome(); } catch (x) {}
       try { enhanceMenu(); } catch (x) {}
       try { ensureCommunityMenuBtn(); } catch (x) {}
+      try { fitMedia(); } catch (x) {}
     })
       .observe(document.documentElement, { childList: true, subtree: true });
   } catch (x) {}
+  window.addEventListener('resize', function () { try { fitMedia(); } catch (x) {} });
 
   function isLockableTarget(t) {
     if (!t || !t.closest) return false;
