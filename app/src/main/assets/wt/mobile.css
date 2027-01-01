@@ -199,6 +199,7 @@ html.wtm #main footer [data-wtm-compose] {
   background: transparent !important;
   min-height: 52px;
   align-items: center;
+  box-shadow: none !important; /* WA 自带 0 1px 6px 的阴影，会在胶囊外圈画出一条灰线 */
 }
 /* 胶囊背景层：右侧留 66px 给外面的绿圆；上下各收 5px（行本身带 WA 的内边距，
    收到 53px 才和 52px 的圆钮等高，否则胶囊显得比话筒胖一圈） */
@@ -208,7 +209,7 @@ html.wtm #main footer [data-wtm-compose]::before {
   left: 0; right: 66px; top: 5px; bottom: 5px;
   background: #ffffff;
   border-radius: 999px;
-  box-shadow: 0 1px 3px rgba(11, 20, 26, 0.16);
+  box-shadow: none; /* 用户反馈外圈有灰色线条 → 不要阴影 */
   z-index: 0;
 }
 /* 图标/输入框抬到背景层之上（行本身不设背景，不会盖住聊天底图） */
@@ -236,7 +237,7 @@ html.wtm #main footer [data-wtm-role="mic"] button {
   background: #25d366 !important;
   color: #ffffff !important;
   display: flex !important; align-items: center; justify-content: center;
-  box-shadow: 0 1px 3px rgba(11, 20, 26, 0.24);
+  box-shadow: none !important; /* 同上：不要阴影 */
 }
 html.wtm #main footer [data-wtm-role="mic"] svg,
 html.wtm #main footer [data-wtm-role="mic"] path { fill: #ffffff !important; }
