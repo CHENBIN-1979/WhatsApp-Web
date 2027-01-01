@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.Menu
 import android.view.MenuItem
 import android.webkit.CookieManager
+import android.provider.MediaStore
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -18,6 +19,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.ValueCallback
 import android.widget.Toast
 import org.json.JSONObject
 import java.io.File
@@ -31,11 +33,14 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     // 网页通话等待用户授予摄像头/麦克风时挂起的 PermissionRequest
     private var pendingWebPerm: PermissionRequest? = null
+    // 网页 <input type=file>（照片和视频 / 音频 / 文档）转交原生选图器时挂起的回调
+    private var fileChooserCb: ValueCallback<Array<Uri>>? = null
     private lateinit var bridge: WtBridge
 
     companion object {
         const val TAG = "WT"
         const val WA_URL = "https://web.whatsapp.com/"
+        const val REQ_FILE = 73   // onShowFileChooser → startActivityForResult
         // WhatsApp Web 认桌面 UA；WebView 自带 UA 含 "wv" 会被拒
         const val DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
@@ -150,6 +155,42 @@ class MainActivity : Activity() {
                     else {
                         pendingWebPerm = request
                         requestPermissions(need.toTypedArray(), 42)
+                    }
+                }
+            }
+
+            override fun onShowFileChooser(
+                view: WebView,
+                filePathCallback: ValueCallback<Array<Uri>>,
+                params: WebChromeClient.FileChooserParams
+            ): Boolean {
+                // 上一次没回结果时必须先 onReceiveValue(null) 取消，否则 WA 认为选择器还开着，
+                // 之后再点「照片和视频/音频/文档」就再也不触发本回调（症状=按钮点了没反应）
+                fileChooserCb?.onReceiveValue(null)
+                fileChooserCb = filePathCallback
+                Log.i(TAG, "onShowFileChooser types=${params.acceptTypes.toList()} mode=${params.mode} capture=${params.isCaptureEnabled}")
+                val types = params.acceptTypes.flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }
+                val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = if (types.size == 1) types[0] else "*/*"
+                    if (types.isNotEmpty()) putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
+                }
+                // 「相机」带 capture 属性，用系统相机；没有相机应用会抛异常，走下面的兜底
+                val intent = if (params.isCaptureEnabled) Intent(MediaStore.ACTION_IMAGE_CAPTURE) else pick
+                return try {
+                    startActivityForResult(intent, REQ_FILE)
+                    true
+                } catch (e: Exception) {
+                    Log.w(TAG, "file chooser 直开失败(${e.message})，改用选择器")
+                    try {
+                        startActivityForResult(Intent.createChooser(pick, "选择文件"), REQ_FILE)
+                        true
+                    } catch (e2: Exception) {
+                        Log.w(TAG, "file chooser 彻底打不开: ${e2.message}")
+                        fileChooserCb = null
+                        filePathCallback.onReceiveValue(null)
+                        false
                     }
                 }
             }
@@ -344,6 +385,32 @@ class MainActivity : Activity() {
         prefs.edit().putInt("text_zoom", next).apply()
         webView.settings.textZoom = next
         Toast.makeText(this, "文字缩放 $next%", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_FILE) {
+            val cb = fileChooserCb
+            fileChooserCb = null
+            // parseResult 同时处理单选与 clipData 多选；取消时必须回 null，否则网页端一直等
+            val uris = pickedUris(resultCode, data)
+            Log.i(TAG, "onActivityResult req=$requestCode res=$resultCode cb=${cb != null} clip=${data?.clipData?.itemCount} uris=${uris?.size}")
+            cb?.onReceiveValue(uris)
+        }
+    }
+
+    /** 从选图器返回的 Intent 里取 URI：多选在 clipData，单选在 data；取消回 null（网页端据此复位） */
+    private fun pickedUris(resultCode: Int, data: Intent?): Array<Uri>? {
+        if (resultCode != RESULT_OK || data == null) return null
+        val list = ArrayList<Uri>()
+        data.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) {
+                val u = clip.getItemAt(i).uri
+                if (u != null) list.add(u)
+            }
+        }
+        data.data?.let { list.add(it) }
+        return if (list.isEmpty()) null else list.toTypedArray()
     }
 
     override fun onRequestPermissionsResult(
