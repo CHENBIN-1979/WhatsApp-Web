@@ -189,6 +189,28 @@
     }
   }
 
+  // v0.5.1：让摄像机图标贴近右侧 ⋮（原版排版）——
+  // 菜单外层 div 有 margin-left:8px、摄像机按钮有 padding-right:12px → 视觉间距 36px（原版~15）
+  function tightenHeaderRight() {
+    var h = document.querySelector('#main header');
+    if (!h) return;
+    var mnu = h.querySelector('button[aria-label="菜单"]');
+    if (!mnu) return;
+    var row = mnu.parentElement;
+    while (row && row !== h && row.querySelectorAll('button').length < 2) row = row.parentElement;
+    if (!row || row === h) return;
+    var node = mnu;
+    while (node && node !== row) {
+      if (node.style.marginLeft !== '0px') node.style.marginLeft = '0px';
+      node = node.parentElement;
+    }
+    var bs = row.querySelectorAll('button');
+    for (var i = 0; i < bs.length; i++) {
+      if (bs[i] === mnu) continue;
+      if (bs[i].style.paddingRight !== '0px') bs[i].style.paddingRight = '0px';
+    }
+  }
+
   // ---- 原版风格的小部件（v0.4.0）----
   // 1) 4 个主标签加 data-wtm-label（CSS ::after 显示 聊天/更新/社群/通话）
   // 2) 原版 4 标签没有「自己」，隐藏后 WA 设置没了入口 → 在聊天列表头部注入 ⚙ 按钮，
@@ -222,12 +244,15 @@
         var kids = up.children;
         for (var s = 0; s < kids.length; s++) {
           var kr = kids[s].getBoundingClientRect();
-          if (kr.width <= 1 && kr.height > 8 && kids[s].style.display !== 'none') {
+          // 0 宽残留占位（隐藏按钮的兄弟层，行 gap:8px 下仍多出 8px）+ 1px 竖线分隔符
+          if ((kr.width < 1 || (kr.width <= 1 && kr.height > 8)) && kids[s].style.display !== 'none') {
             kids[s].style.display = 'none';
           }
         }
       }
     }
+    // v0.5.1：让摄像机图标贴近右侧 ⋮（原版排版）
+    try { tightenHeaderRight(); } catch (x) {}
     if (!document.getElementById('wtm-settings-btn')) {
       var nc = document.querySelector('button[aria-label="新聊天"]');
       var rh = nc ? nc.closest('header') : null;
