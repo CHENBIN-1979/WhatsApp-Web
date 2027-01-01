@@ -45,8 +45,9 @@
       if (hdr && !document.getElementById('wtm-backbtn')) {
         var b = document.createElement('div');
         b.id = 'wtm-backbtn';
-        b.textContent = '\u2039';
         b.title = '返回聊天列表';
+        // 原版 WhatsApp 的返回键是 Material arrow_back（←），不是 ‹ 字符
+        b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>';
         b.addEventListener('click', function (e) { e.stopPropagation(); closeChat(); }, true);
         hdr.insertBefore(b, hdr.firstChild);
       }

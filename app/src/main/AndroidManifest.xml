@@ -18,7 +18,7 @@
 
     <!-- usesCleartextTraffic：允许把翻译 API 指到局域网 http 服务（如 tcy-mt） -->
     <application
-        android:label="WA译"
+        android:label="WhatsApp-Web"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">

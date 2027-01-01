@@ -173,10 +173,12 @@ html.wtm [data-testid="call"], html.wtm [data-testid="voip-screen"] {
 /* 弹窗限宽不超屏 */
 html.wtm [role="dialog"] { max-width: 96vw !important; }
 
-/* 会话头部返回按钮（mobile.js 注入到 #main header 首位） */
+/* 会话头部返回按钮（mobile.js 注入到 #main header 首位）
+   v0.4.4：原版是 Material 左箭头（arrow_back, 24dp），原来用字体字符 ‹ 又细又小、不居中 */
 #wtm-backbtn {
-  width: 40px; height: 40px; border-radius: 50%; flex: 0 0 auto; margin-right: 6px;
+  width: 40px; height: 40px; border-radius: 50%; flex: 0 0 auto; margin-right: 4px;
   display: inline-flex; align-items: center; justify-content: center;
-  font-size: 28px; line-height: 1; color: var(--primary-strong, #111b21);
+  color: var(--primary-strong, #111b21);
   cursor: pointer; user-select: none; -webkit-user-select: none;
 }
+#wtm-backbtn svg { width: 24px; height: 24px; display: block; fill: currentColor; }
