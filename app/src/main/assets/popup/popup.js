@@ -9,11 +9,12 @@ const FIELDS = ['apiBase', 'apiKey', 'model', 'temperature'];
 const CLOUD_BASE = 'https://api.scnet.cn/api/llm/v1';
 const DEFAULT_MODEL = 'Qwen3.8-Flash';
 
-// ---------------- v1.1.29 译文颜色（7 种基础色） ----------------
+// ---------------- v1.1.29 译文颜色（8 种基础色） ----------------
 // 默认绿 = 原 WhatsApp 品牌绿（老用户视觉不变）。黄/青取深一档：译文落在白底行上，
-// 纯黄 #ffff00 / 纯青 #00ffff 白底几乎看不见。
+// 纯黄 #ffff00 / 纯青 #00ffff 白底几乎看不见。黑取 #111111（比纯黑柔和，白底一样清晰）。
 const TRANS_COLOR_DEFAULT = '#25d366';
 const TRANS_COLORS = [
+  { name: '黑色', hex: '#111111' },
   { name: '红色', hex: '#e5484d' },
   { name: '橙色', hex: '#f76808' },
   { name: '黄色', hex: '#ca8a04' },
