@@ -587,6 +587,90 @@
     }
   }
 
+  // ---- 附件（回形针）菜单改成原版手机 WhatsApp 的底部网格面板（v0.5.16）----
+  // 原版：白底圆角面板 + 顶部拖拽把手 + 图标在上文字在下的四列网格（相册/相机/位置/联系人…）。
+  // WA Web 是 141x36 的竖排列表。这里只打标记（视觉在 mobile.css），并按原版顺序重排；
+  // 投票 / 新建贴图 / 设置 按用户要求不放在里面（CSS 隐藏）。识别优先 svg <title>，aria 兜底。
+  var ATTACH_ICONS = {
+    'ic-filter-filled': 'photo',
+    'ic-photo-camera-filled': 'camera',
+    'ic-person-filled': 'contact',
+    'ic-description-filled': 'doc',
+    'ic-headphones-filled': 'audio',
+    'wds-ic-poll': 'poll',
+    'wds-ic-sticker-plus-create-filled': 'sticker'
+  };
+  var ATTACH_LABELS = { '照片和视频': 'photo', '相机': 'camera', '联系人': 'contact', '文档': 'doc', '音频': 'audio', '投票': 'poll', '新建贴图': 'sticker' };
+  var ATTACH_ORDER = ['photo', 'camera', 'contact', 'doc', 'audio'];
+
+  var _attachAt = 0;
+  function styleAttachMenu() {
+    var nowA = Date.now();
+    if (nowA - _attachAt < 300) return;   // 观察器很密，节流（重排本身会产生 childList 变更）
+    _attachAt = nowA;
+    var items = document.querySelectorAll('[role="menuitem"]');
+    if (items.length < 3) return;
+    var found = {}, first = null;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i], svg = it.querySelector('svg'), t = svg ? svg.querySelector('title') : null;
+      var key = (t && ATTACH_ICONS[t.textContent]) || ATTACH_LABELS[(it.getAttribute('aria-label') || '').trim()];
+      if (!key) continue;
+      if (!found[key]) { found[key] = it; if (!first) first = it; }
+    }
+    if (!found.photo || !found.camera) return;   // 只认附件菜单，别的菜单不动
+    var list = first.parentElement;
+    if (!list) return;
+    if (list.getAttribute('data-wtm-attach-list') !== '1') list.setAttribute('data-wtm-attach-list', '1');
+    // 白底圆角阴影那层 = 面板卡片（先找到，后面标记条目要扫整张卡片）
+    var card = list;
+    while (card && card !== document.body) {
+      var cs0 = getComputedStyle(card);
+      if (cs0.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs0.borderRadius !== '0px') break;
+      card = card.parentElement;
+    }
+    if (card && card !== document.body && card.getAttribute('data-wtm-attach-card') !== '1') {
+      card.setAttribute('data-wtm-attach-card', '1');
+    }
+    // 没在保留清单里的条目（设置、以后新增的项）统一标 other 隐藏。
+    // 注意「设置」不在 list 容器里（WA 把它放在卡片下另一个分组），所以扫描范围是整张卡片。
+    var kids = (card && card.contains(list) ? card : list).querySelectorAll('[role="menuitem"]');
+    for (var k = 0; k < kids.length; k++) {
+      var el = kids[k], kk = null;
+      for (var key2 in found) if (found[key2] === el) kk = key2;
+      if (!kk) {
+        var s2 = el.querySelector('svg'), t2 = s2 ? s2.querySelector('title') : null;
+        kk = (t2 && ATTACH_ICONS[t2.textContent]) || ATTACH_LABELS[(el.getAttribute('aria-label') || '').trim()] || 'other';
+      }
+      if (el.getAttribute('data-wtm-attach-item') !== kk) el.setAttribute('data-wtm-attach-item', kk);
+    }
+    // 按原版顺序重排。护栏：顺序已经对了就一个节点都不要动 ——
+    // appendChild 本身就是 childList 变更，会再触发 MutationObserver，无条件移动会死循环把页面卡死。
+    var want = ATTACH_ORDER.filter(function (k) { return found[k] && found[k].parentElement === list; });
+    var cur = [];
+    for (var c2 = 0; c2 < list.children.length; c2++) {
+      for (var k3 in found) if (found[k3] === list.children[c2]) { cur.push(k3); break; }
+    }
+    var sig = want.join(',');
+    // 双重护栏：DOM 顺序已对 或 已经按这个顺序排过 → 一个节点都不动（否则 childList 变更
+    // 会再触发 MutationObserver，形成死循环把渲染线程跑满、CDP 全部超时）
+    var same = cur.length === want.length && cur.every(function (v, ix) { return v === want[ix]; });
+    if (!same && list.getAttribute('data-wtm-attach-order') !== sig) {
+      for (var o = 0; o < want.length; o++) list.appendChild(found[want[o]]);
+      list.setAttribute('data-wtm-attach-order', sig);
+    }
+    // WA 把弹层放在一个 fixed + translate(...) 的锚点里：祖先带 transform 会让我们的
+    // position: fixed 退化成「相对该祖先」，宽度也按它算（结果只有 150px）→ 找到并清掉 transform
+    var anc = card ? card.parentElement : null;
+    while (anc && anc !== document.body) {
+      var trs = getComputedStyle(anc).transform;
+      if (trs && trs !== 'none') {
+        if (anc.getAttribute('data-wtm-attach-anchor') !== '1') anc.setAttribute('data-wtm-attach-anchor', '1');
+        break;
+      }
+      anc = anc.parentElement;
+    }
+  }
+
   // ---- 底部输入条对齐原版手机 WhatsApp（v0.5.5）----
   // 原版：白色胶囊（表情 + 输入 + 回形针 + 相机）+ 胶囊外右侧绿色实心圆麦克风。
   // WA Web 是平铺一行（附加/表情/输入/麦克风）。这里只打标记（视觉在 mobile.css），
@@ -688,6 +772,7 @@
       try { fitMedia(); } catch (x) {}
       try { enhanceCamera(); } catch (x) {}
       try { styleRecorder(); } catch (x) {}
+      try { styleAttachMenu(); } catch (x) {}
       try { styleComposer(); } catch (x) {}
     })
       .observe(document.documentElement, { childList: true, subtree: true });

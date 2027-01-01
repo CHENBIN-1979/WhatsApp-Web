@@ -427,3 +427,54 @@ html.wtm #main footer [data-wtm-rec-role="del"] button,
 html.wtm #main footer [data-wtm-rec-role="send"] button,
 html.wtm #main footer button[aria-label="取消"],
 html.wtm #main footer button[aria-label="发送"] { -webkit-tap-highlight-color: transparent !important; }
+
+/* ===== v0.5.16 附件（回形针）菜单 = 原版底部网格面板 ===== */
+/* WA Web 原本是 141x36 竖排列表；原版是白底圆角面板 + 拖拽把手 + 图标在上文字在下的四列网格 */
+/* WA 的弹层锚点带 transform → fixed 会相对它定位；清掉后才是相对视口 */
+html.wtm [data-wtm-attach-anchor] { transform: none !important; }
+html.wtm [data-wtm-attach-card] {
+  position: fixed !important; left: 50% !important; right: auto !important; top: auto !important;
+  bottom: 92px !important; transform: translateX(-50%) !important;
+  width: min(388px, calc(100vw - 24px)) !important; max-width: 388px !important;
+  border-radius: 20px !important; padding: 4px 8px 12px !important;
+  box-shadow: 0 8px 28px rgba(11, 20, 26, 0.28) !important; overflow: visible !important;
+}
+html.wtm [data-wtm-attach-card]::before {
+  content: ''; display: block; width: 40px; height: 4px; border-radius: 2px;
+  background: #c8ced2; margin: 8px auto 10px;
+}
+html.wtm [data-wtm-attach-list] {
+  display: grid !important; grid-template-columns: repeat(4, 1fr) !important;
+  gap: 12px 4px !important; max-height: none !important; overflow: visible !important;
+}
+html.wtm [data-wtm-attach-item] {
+  position: relative !important; display: flex !important; flex-direction: column !important;
+  align-items: center !important; justify-content: flex-start !important;
+  height: auto !important; min-height: 0 !important; padding: 0 0 4px !important;
+  background: transparent !important; white-space: normal !important;
+}
+/* 图标外那一圈浅灰圆角框（原版样式） */
+html.wtm [data-wtm-attach-item]::before {
+  content: ''; position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+  width: 76px; height: 44px; border: 1px solid #dfe3e6; border-radius: 14px;
+  background: #ffffff;
+}
+/* WA 把「图标组 + 文字」放在同一个 row div 里 → 这一层改成竖排，图标才会在文字上方 */
+html.wtm [data-wtm-attach-item] > div {
+  position: relative !important; display: flex !important; flex-direction: column !important;
+  align-items: center !important; width: 100% !important; gap: 0 !important;
+}
+html.wtm [data-wtm-attach-item] > div > div:first-child {
+  height: 44px !important; display: flex !important; align-items: center !important; justify-content: center !important;
+}
+html.wtm [data-wtm-attach-item] svg { width: 26px !important; height: 26px !important; margin: 0 !important; }
+/* 带 svg 的 span 是图标容器，只有纯文字 span 才是标签 */
+html.wtm [data-wtm-attach-item] span:not(:has(svg)) {
+  position: relative !important; font-size: 13px !important; color: #111b21 !important;
+  text-align: center !important; margin-top: 8px !important; line-height: 1.25 !important;
+}
+/* 用户要求：投票 / 新建贴图 / 设置 不放在里面 */
+html.wtm [data-wtm-attach-item="poll"],
+html.wtm [data-wtm-attach-item="sticker"],
+html.wtm [data-wtm-attach-item="settings"],
+html.wtm [data-wtm-attach-item="other"] { display: none !important; }
