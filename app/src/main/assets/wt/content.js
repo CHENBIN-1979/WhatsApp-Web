@@ -713,12 +713,15 @@
   function getComposer() {
     // v0.3.5：mobile.js 会把输入框锁成 contenteditable="false"（防 WA 自动 focus 弹键盘），
     // 这里不能只认 contenteditable="true"，否则聊天刚打开时找不到 composer → 译按钮被移除。
-    const candidates = document.querySelectorAll(
-      'footer [contenteditable], [contenteditable][role="textbox"], [contenteditable][data-tab]'
+    // v0.3.6：真机「一打字译字就消失」= 原来要求 width>200，WA 打字后会插入时钟/发送
+    // 图标把输入框挤到 200 以下 → getComposer 返回 null → 按钮被 ensureComposeButton 删掉。
+    // 放宽门槛到 60 并优先用稳定 testid 锚点。
+    const list = document.querySelectorAll(
+      '[data-testid="conversation-compose-box-input"], footer [contenteditable], [contenteditable][role="textbox"], [contenteditable][data-tab]'
     );
-    for (const el of candidates) {
+    for (const el of list) {
       const r = el.getBoundingClientRect();
-      if (r.width > 200 && r.top > window.innerHeight * 0.5) return el;
+      if (r.width > 60 && r.top > window.innerHeight * 0.4) return el;
     }
     return null;
   }
@@ -787,7 +790,8 @@
   // 「消失消息」时钟图标 / 发送按钮 → 输入文字后「译」被盖住看不见。
   function defaultBtnPos() {
     const composer = getComposer();
-    const footer = composer ? (composer.closest('footer') || composer.parentElement) : null;
+    const footer = composer ? (composer.closest('footer') || composer.parentElement)
+      : (document.querySelector('#main footer') || document.querySelector('footer'));
     const r = footer ? footer.getBoundingClientRect()
       : { right: window.innerWidth, top: window.innerHeight - 56, bottom: window.innerHeight };
     return clampBtnPos(r.right - 12 - BTN_SIZE, r.top - 8 - BTN_SIZE);
@@ -806,7 +810,16 @@
   function ensureComposeButton() {
     const composer = getComposer();
     diag.composer = !!composer;
-    if (!composer) { removeComposeButton(); saveDiag(); return; }
+    const inChat = !!document.querySelector('#main');
+    if (!composer) {
+      // v0.3.6：还在会话里但瞬间取不到 composer（WA 打字/重渲染重建输入框）→ 保留按钮，
+      // 只有离开会话（#main 消失）才移除。原来无条件 removeComposeButton() 会让
+      // 真机上"一打字译字就消失"。
+      if (!inChat) removeComposeButton();
+      else if (composeBtn && document.body.contains(composeBtn)) styleComposeBtn();
+      saveDiag();
+      return;
+    }
     if (composeBtn && document.body.contains(composeBtn)) { styleComposeBtn(); return; }
     composeBtn = document.createElement('div');
     composeBtn.className = 'wtrans-compose-btn';
