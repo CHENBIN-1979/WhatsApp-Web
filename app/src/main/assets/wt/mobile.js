@@ -204,6 +204,14 @@
         if (lab && bs[i].getAttribute('data-wtm-label') !== lab) bs[i].setAttribute('data-wtm-label', lab);
       }
     }
+    // v0.4.8：聊天页头部搜索按钮（原版没有）——按 svg title 兜底（跨语言）
+    var hb = document.querySelectorAll('#main header button');
+    for (var k = 0; k < hb.length; k++) {
+      var tt = hb[k].querySelector('title');
+      if (tt && tt.textContent === 'ic-search' && hb[k].style.display !== 'none') {
+        hb[k].style.display = 'none';
+      }
+    }
     if (!document.getElementById('wtm-settings-btn')) {
       var nc = document.querySelector('button[aria-label="新聊天"]');
       var rh = nc ? nc.closest('header') : null;
