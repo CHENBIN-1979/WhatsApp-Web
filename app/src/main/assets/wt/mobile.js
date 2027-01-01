@@ -527,6 +527,63 @@
     document.body.appendChild(btn);
   }
 
+  // ---- 录音界面（v0.5.10）----
+  // 原版：白卡片两行（上行 0:00 + 波形 + 阅后即删①；下行 粉圆垃圾桶 + 灰色大胶囊「⏸ 暂停」+ 绿发送圆）。
+  // WA Web 是单行 5 个 40px 小图标（还有一个红点）。这里只打标记，视觉/排版在 mobile.css（grid 重排）。
+  // 注意 aria-label 随语言变：暂停/继续、取消、发送、阅后即删；认不到就退回原样不影响录音。
+  function styleRecorder() {
+    var mains = document.querySelectorAll('#main footer');
+    if (!mains.length) return;
+    var f = mains[mains.length - 1];
+    var pause = f.querySelector('[aria-label="暂停录制"], [aria-label="继续录制"]');
+    if (!pause) {
+      var old = f.querySelector('[data-wtm-rec]');
+      if (old) old.removeAttribute('data-wtm-rec');
+      return;
+    }
+    var del = f.querySelector('[aria-label="取消"]');
+    var send = f.querySelector('[aria-label="发送"]');
+    if (!del || !send) return;
+    // 同时装下 取消/暂停/发送 的最小祖先 = 装着 5 个控件的那个容器
+    var box = pause.parentElement;
+    while (box && box !== f) {
+      if (box.contains(del) && box.contains(send) && box.contains(pause)) break;
+      box = box.parentElement;
+    }
+    if (!box || box === f) return;
+    var kids = [];
+    for (var i = 0; i < box.children.length; i++) {
+      if (box.children[i].getBoundingClientRect().width > 2) kids.push(box.children[i]);
+    }
+    if (kids.length < 4) return;
+    if (box.getAttribute('data-wtm-rec') !== '1') box.setAttribute('data-wtm-rec', '1');
+    // 暂停态：按钮 aria 变成「继续录制」→ 给容器打标记，CSS 把胶囊上的文案换成「继续」
+    if (f.querySelector('[aria-label="暂停录制"]')) box.removeAttribute('data-wtm-rec-paused');
+    else box.setAttribute('data-wtm-rec-paused', '1');
+    for (var j = 0; j < kids.length; j++) {
+      var c = kids[j], role;
+      if (c.contains(del)) role = 'del';
+      else if (c.contains(pause)) role = 'pause';
+      else if (c.contains(send)) role = 'send';
+      else if (c.querySelector('[aria-label*="阅后即删"], [aria-label*="阅后"]')) role = 'once';
+      else role = 'timer';
+      if (c.getAttribute('data-wtm-rec-role') !== role) c.setAttribute('data-wtm-rec-role', role);
+      // 计时组里的红点（无子节点、有背景色的小 div）→ 打标记让 CSS 隐藏（原版没有红点）
+      if (role === 'timer') {
+        var ds = c.querySelectorAll('div');
+        for (var k = 0; k < ds.length; k++) {
+          var dx = ds[k];
+          if (dx.children.length) continue;
+          var r = dx.getBoundingClientRect();
+          if (r.width < 16 && r.height < 16) {
+            var bg = getComputedStyle(dx).backgroundColor;
+            if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') dx.setAttribute('data-wtm-rec-dot', '1');
+          }
+        }
+      }
+    }
+  }
+
   // ---- 底部输入条对齐原版手机 WhatsApp（v0.5.5）----
   // 原版：白色胶囊（表情 + 输入 + 回形针 + 相机）+ 胶囊外右侧绿色实心圆麦克风。
   // WA Web 是平铺一行（附加/表情/输入/麦克风）。这里只打标记（视觉在 mobile.css），
@@ -627,6 +684,7 @@
       try { ensureCommunityMenuBtn(); } catch (x) {}
       try { fitMedia(); } catch (x) {}
       try { enhanceCamera(); } catch (x) {}
+      try { styleRecorder(); } catch (x) {}
       try { styleComposer(); } catch (x) {}
     })
       .observe(document.documentElement, { childList: true, subtree: true });
