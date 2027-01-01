@@ -333,12 +333,19 @@ html.wtm #main footer [data-wtm-rec-role="pause"] button {
 }
 html.wtm #main footer [data-wtm-rec-role="pause"] button > div { width: auto !important; }
 html.wtm #main footer [data-wtm-rec][data-wtm-rec-paused="1"] [data-wtm-rec-role="pause"] button::after { content: '继续'; }
+/* 暂停态（原版配色）：胶囊淡绿 #d8fdd2 + 深绿字/图标 #166140（录音中是浅灰 #f6f5f3 + 深字） */
+html.wtm #main footer [data-wtm-rec][data-wtm-rec-paused="1"] [data-wtm-rec-role="pause"] button {
+  background: #d8fdd2 !important; color: #166140 !important;
+}
+html.wtm #main footer [data-wtm-rec][data-wtm-rec-paused="1"] [data-wtm-rec-role="pause"] svg,
+html.wtm #main footer [data-wtm-rec][data-wtm-rec-paused="1"] [data-wtm-rec-role="pause"] path { fill: #166140 !important; }
 html.wtm #main footer [data-wtm-rec-role="pause"] button::after {
   content: '暂停'; font-size: 17px; font-weight: 500; white-space: nowrap !important;
   /* WA 自带 button::after 是绝对定位的涟漪层，会盖在图标上 → 改回正常流 */
   position: static !important; width: auto !important;
   left: auto !important; right: auto !important; top: auto !important; bottom: auto !important;
   transform: none !important;
+  height: auto !important; line-height: 1 !important;
 }
 html.wtm #main footer [data-wtm-rec-role="pause"] svg,
 html.wtm #main footer [data-wtm-rec-role="pause"] path { fill: #0b141a !important; }
