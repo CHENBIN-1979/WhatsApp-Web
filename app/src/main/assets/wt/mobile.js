@@ -82,62 +82,124 @@
       }
 
       var mainNow = !!main;
-      if (last.main && !mainNow) {
-        userUnlocked = false;
-        unlockCompose();
-        try { window.WTNative && WTNative.allowIme(false); } catch (x) {}
-        try { window.WTNative && WTNative.hideKeyboard(); } catch (x) {}
-      }
-      if (mainNow && !last.main) { userUnlocked = false; lockCompose(); }
-      // 锁期间 WA 若重渲染把属性改回来，继续压制（保持不可编辑，直到用户点输入框）
-      if (lockedBox) {
-        if (!lockedBox.isConnected) unlockCompose();
-        else if (lockedBox.getAttribute('contenteditable') !== 'false') {
-          try { lockedBox.setAttribute('contenteditable', 'false'); } catch (x) {}
-        }
-      }
+      syncLock();
       last.main = mainNow;
     } catch (e) { /* 页面切换瞬间选择器可能落空 */ }
   }
 
-  // 键盘不弹且不闪：WA 打开会话会自动 focus 输入框。blur/hide 会和 WA 抢焦点 →
-  // 真机连续闪烁（三连 blur、focusin 守卫都试过，越改越闪）。
-  // 现改为：进会话瞬间把输入框临时设 contenteditable=false（约 1.5s），WA 的
-  // 自动 focus 拿不到可编辑元素 → IME 不弹；用户真点输入框时立刻还原并放行 IME。
-  var lockedBox = null, lockAt = 0, userUnlocked = false;
-  function lockCompose() {
-    if (userUnlocked || lockedBox) return;
-    var m = document.querySelector('#main');
-    if (!m) return;
-    var box = m.querySelector('[contenteditable="true"]');
-    if (!box) return;
-    lockedBox = box; lockAt = Date.now();
-    try { box.setAttribute('contenteditable', 'false'); } catch (x) {}
-  }
-  function unlockCompose() {
-    if (!lockedBox) return;
-    try { lockedBox.setAttribute('contenteditable', 'true'); } catch (x) {}
-    lockedBox = null; lockAt = 0;
+  // ---- 输入框锁（v0.3.5）：防 WA 自动聚焦弹键盘 ----
+  // v0.3.4 只锁了 #main 里 compose 的 contenteditable（进会话不弹键盘）。
+  // 但「新聊天」页的 <input data-testid="inputarea"> 也被 WA 自动聚焦 → 键盘弹出；
+  // 且离开该页后键盘不收起。现泛化：
+  //   1) 任何 .two 内的可编辑元素（contenteditable / input / textarea）在页面出现瞬间锁死：
+  //      contenteditable→false，input→readOnly=true（实测 readOnly 聚焦不弹 IME）
+  //   2) 用户 pointerdown/touchstart 点到输入框→解锁 + allowIme(true)（键盘正常弹出可打字）
+  //   3) 页面切换（列表↔会话↔面板）→ 复位 userUnlocked、解锁、收键盘、再对新页加锁
+  // 猜不到 WA 什么时候 focus，所以 MutationObserver（微任务，比 React passive effect 早）
+  // + 600ms poll 双保险，全程不 blur（blur 会与 WA 抢焦点 → 真机连续闪烁）。
+  var lockedEls = []; // [{el, kind:'ce'|'input'}]
+  var userUnlocked = false;
+  var viewKey = '';
+
+  function viewKeyNow() {
+    if (document.querySelector('#main')) return 'main';
+    if (document.querySelector('.two > div.wtm-panel')) return 'panel';
+    if (document.querySelector('.two [data-testid="inputarea"]')) return 'panel';
+    return 'list';
   }
 
-  // 轮询 600ms 太慢：WA 的自动 focus 在 #main 渲染后立刻发生，键盘先弹了我们才锁。
-  // MutationObserver 是微任务，比 React 的被动 effect 早，来得及在 focus 前把
-  // contenteditable 置 false。
+  function lockEditables() {
+    if (userUnlocked) return 0;
+    var n = 0;
+    var c = document.querySelectorAll('.two input, .two textarea, .two [contenteditable]');
+    for (var i = 0; i < c.length; i++) {
+      var el = c[i];
+      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+        var ty = (el.getAttribute('type') || 'text').toLowerCase();
+        if (el.tagName === 'INPUT' && ty !== 'text' && ty !== 'search' && ty !== 'tel') continue;
+        if (el.readOnly) continue;
+        try { el.readOnly = true; } catch (x) { continue; }
+        lockedEls.push({ el: el, kind: 'input' });
+        n++;
+      } else {
+        if (el.getAttribute('contenteditable') !== 'true') continue;
+        try { el.setAttribute('contenteditable', 'false'); } catch (x) { continue; }
+        lockedEls.push({ el: el, kind: 'ce' });
+        n++;
+      }
+    }
+    return n;
+  }
+  function enforceLocks() {
+    for (var i = lockedEls.length - 1; i >= 0; i--) {
+      var o = lockedEls[i], el = o.el;
+      if (!el.isConnected) { lockedEls.splice(i, 1); continue; }
+      try {
+        if (o.kind === 'ce') {
+          if (el.getAttribute('contenteditable') !== 'false') el.setAttribute('contenteditable', 'false');
+        } else if (!el.readOnly) el.readOnly = true;
+      } catch (x) {}
+    }
+  }
+  function unlockEditables() {
+    for (var i = 0; i < lockedEls.length; i++) {
+      var o = lockedEls[i], el = o.el;
+      try {
+        if (o.kind === 'ce') el.setAttribute('contenteditable', 'true');
+        else el.readOnly = false;
+      } catch (x) {}
+    }
+    lockedEls = [];
+  }
+  function hideImeIfLockedFocused() {
+    try {
+      var ae = document.activeElement;
+      if (!ae) return;
+      for (var i = 0; i < lockedEls.length; i++) {
+        if (lockedEls[i].el === ae) {
+          try { window.WTNative && WTNative.hideKeyboard(); } catch (x) {}
+          return;
+        }
+      }
+    } catch (x) {}
+  }
+  function syncLock() {
+    var k = viewKeyNow();
+    var newly = 0;
+    if (k !== viewKey) {
+      viewKey = k;
+      userUnlocked = false;
+      unlockEditables();
+      try { window.WTNative && WTNative.allowIme(false); } catch (x) {}
+      try { window.WTNative && WTNative.hideKeyboard(); } catch (x) {}
+      newly = lockEditables();
+    } else {
+      enforceLocks();
+      newly = lockEditables();
+    }
+    if (newly > 0) {
+      // 锁定发生得比 WA 的 focus 晚（键盘已经弹出来）→ 收一次键盘；延迟再兜一次
+      hideImeIfLockedFocused();
+      setTimeout(hideImeIfLockedFocused, 250);
+    }
+  }
+
   try {
-    new MutationObserver(function () {
-      if (!lockedBox && !userUnlocked && document.querySelector('#main')) lockCompose();
-    }).observe(document.documentElement, { childList: true, subtree: true });
+    new MutationObserver(function () { syncLock(); })
+      .observe(document.documentElement, { childList: true, subtree: true });
   } catch (x) {}
 
-  function isMainInput(el) {
-    return !!(el && el.closest && el.closest('#main') &&
-      el.closest('[contenteditable], [role="textbox"], input, textarea'));
+  function isLockableTarget(t) {
+    if (!t || !t.closest) return false;
+    var el = t.closest('input, textarea, [contenteditable]');
+    if (!el) return false;
+    return !!(el.closest('.two'));
   }
   ['pointerdown', 'touchstart'].forEach(function (ev) {
     document.addEventListener(ev, function (e) {
-      if (isMainInput(e.target)) {
+      if (isLockableTarget(e.target)) {
         userUnlocked = true;
-        unlockCompose();
+        unlockEditables();
         try { window.WTNative && WTNative.allowIme(true); } catch (x) {}
       }
     }, true);

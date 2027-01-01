@@ -706,13 +706,15 @@
   let composeBtnPos = null;            // {left, top} 视口坐标；null=从未拖过（默认贴输入条右侧）
   let composeBtnSuppressClick = false; // 拖拽结束的同一拍 click 不算翻译
   const BTN_POS_KEY = 'wtrans_' + 'btn_pos_v1';
-  const BTN_SIZE = 28; // 与 content.css .wtrans-compose-btn 尺寸一致
+  const BTN_SIZE = 44; // 与 content.css .wtrans-compose-btn 尺寸一致（v0.3.5 由 28 放大到 44）
   let originalBeforeTranslate = null;
   let translatedSnapshot = null;
 
   function getComposer() {
+    // v0.3.5：mobile.js 会把输入框锁成 contenteditable="false"（防 WA 自动 focus 弹键盘），
+    // 这里不能只认 contenteditable="true"，否则聊天刚打开时找不到 composer → 译按钮被移除。
     const candidates = document.querySelectorAll(
-      'footer div[contenteditable="true"], div[contenteditable="true"][role="textbox"], div[contenteditable="true"][data-tab]'
+      'footer [contenteditable], [contenteditable][role="textbox"], [contenteditable][data-tab]'
     );
     for (const el of candidates) {
       const r = el.getBoundingClientRect();
@@ -780,12 +782,15 @@
     const maxT = Math.max(0, window.innerHeight - BTN_SIZE);
     return { left: Math.min(Math.max(0, Math.round(left)), maxL), top: Math.min(Math.max(0, Math.round(top)), maxT) };
   }
-  // 默认位置 = v1.1.27 视觉：footer 右缘内 58px、底缘上 12px（换算成视口坐标）
+  // v0.3.5：默认位置改到输入条上沿上方、靠右（悬浮在聊天区右下角）。
+  // 原来贴 footer 右下角（右缘内 58px）在真机上正好撞上 WA 打字后出现的
+  // 「消失消息」时钟图标 / 发送按钮 → 输入文字后「译」被盖住看不见。
   function defaultBtnPos() {
     const composer = getComposer();
     const footer = composer ? (composer.closest('footer') || composer.parentElement) : null;
-    const r = footer ? footer.getBoundingClientRect() : { right: window.innerWidth, bottom: window.innerHeight };
-    return clampBtnPos(r.right - 58 - BTN_SIZE, r.bottom - 12 - BTN_SIZE);
+    const r = footer ? footer.getBoundingClientRect()
+      : { right: window.innerWidth, top: window.innerHeight - 56, bottom: window.innerHeight };
+    return clampBtnPos(r.right - 12 - BTN_SIZE, r.top - 8 - BTN_SIZE);
   }
   function styleComposeBtn() {
     if (!composeBtn) return;
@@ -810,9 +815,10 @@
     // v1.1.13：mousedown 阻止默认 —— 否则点按钮瞬间输入框失焦，
     // WhatsApp 的 React 在 blur 后异步把内部状态刷回 DOM，覆盖我们写入的译文
     // （用户实测：不先选中文字就点「译」无效）。保住焦点即一次点击生效。
-    composeBtn.addEventListener('mousedown', onComposeBtnDown);
+    composeBtn.addEventListener('pointerdown', onComposeBtnDown);
     composeBtn.addEventListener('click', () => {
       if (composeBtnSuppressClick) { composeBtnSuppressClick = false; return; }
+      if (Date.now() - composeBtnLastPointerAt < 400) return; // pointerup 已处理过这次点击
       onComposeTranslate();
     });
     document.body.appendChild(composeBtn);
@@ -820,16 +826,22 @@
     saveDiag();
   }
 
-  // v1.1.28 拖拽：按下即开始跟踪；位移平方 >16px² 判定为拖拽（按钮跟手、
-  // 加 .wtrans-dragging 去过渡动画），松手存位置并抑制随后的 click；未超阈值
-  // 什么都不做——让原生 click 走翻译/还原老逻辑。
+  // v1.1.28 拖拽（v0.3.5 改 Pointer Events：手机触摸才能拖；原 mousedown/mousemove
+  // 在 Android WebView 触摸时收不到 move）。按下即跟踪；位移平方 >16px² 判定为拖拽
+  // （按钮跟手、加 .wtrans-dragging 去过渡动画），松手存位置；未拖动则视为点击 →
+  // 调 onComposeTranslate（pointerdown 已 preventDefault，不再依赖 click）。
+  let composeBtnLastPointerAt = 0;
   function onComposeBtnDown(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     composeBtnSuppressClick = false;
     const startX = e.clientX, startY = e.clientY;
     const rect0 = composeBtn.getBoundingClientRect();
+    const pid = e.pointerId;
     let dragging = false;
+    try { composeBtn.setPointerCapture(pid); } catch (x) {}
     const onMove = (ev) => {
+      if (ev.pointerId !== pid) return;
       const dx = ev.clientX - startX, dy = ev.clientY - startY;
       if (!dragging && dx * dx + dy * dy > 16) {
         dragging = true;
@@ -841,17 +853,23 @@
         composeBtn.style.top = composeBtnPos.top + 'px';
       }
     };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove, true);
-      document.removeEventListener('mouseup', onUp, true);
+    const onUp = (ev) => {
+      if (ev.pointerId !== pid) return;
+      composeBtn.removeEventListener('pointermove', onMove);
+      composeBtn.removeEventListener('pointerup', onUp);
+      composeBtn.removeEventListener('pointercancel', onUp);
       composeBtn.classList.remove('wtrans-dragging');
       if (dragging) {
         composeBtnSuppressClick = true;
         saveBtnPos();
+      } else {
+        composeBtnLastPointerAt = Date.now();
+        onComposeTranslate();
       }
     };
-    document.addEventListener('mousemove', onMove, true);
-    document.addEventListener('mouseup', onUp, true);
+    composeBtn.addEventListener('pointermove', onMove);
+    composeBtn.addEventListener('pointerup', onUp);
+    composeBtn.addEventListener('pointercancel', onUp);
   }
 
   function removeComposeButton() {
@@ -912,6 +930,9 @@
   }
 
   setInterval(() => { try { scanMessages(); ensureComposeButton(); } catch (e) { diag.lastErr = String(e); saveDiag(true); } }, 2500);
+
+  // v0.3.5：键盘展开/收起会改变视口高度，输入条会动；resize 时重新定位按钮
+  window.addEventListener('resize', () => { try { styleComposeBtn(); } catch (e) {} });
 
   loadEnabled().then(() => {
     [0, 800, 2000, 4000, 7000].forEach((ms) => setTimeout(() => { scanMessages(); ensureComposeButton(); }, ms));
