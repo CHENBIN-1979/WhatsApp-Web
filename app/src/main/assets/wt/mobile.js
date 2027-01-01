@@ -88,6 +88,7 @@
       try { enhanceMenu(); } catch (x) {}
       try { ensureCommunityMenuBtn(); } catch (x) {}
       try { fitMedia(); } catch (x) {}
+      try { clampOverlays(); } catch (x) {}
       last.main = mainNow;
     } catch (e) { /* 页面切换瞬间选择器可能落空 */ }
   }
@@ -116,7 +117,9 @@
   function lockEditables() {
     if (userUnlocked) return 0;
     var n = 0;
-    var c = document.querySelectorAll('.two input, .two textarea, .two [contenteditable]');
+    // 扫描范围必须是 #app 而不是 .two：「发送联系人」等浮层是 WA 挂在 #app 下的 portal，
+    // 不在 .two 里，漏锁就会被 WA 的自动 focus 弹出键盘（用户实测）。
+    var c = document.querySelectorAll('#app input, #app textarea, #app [contenteditable]');
     for (var i = 0; i < c.length; i++) {
       var el = c[i];
       if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
@@ -671,6 +674,58 @@
     }
   }
 
+  // ---- 浮层钳制（v0.5.18）----
+  // WA Web 按桌面两栏排版算浮层：「发送联系人」的 chat-modal 实测 436px 宽（x=-4，两侧各裁 12px），
+  // 其祖先 confirm-popup 里还有一层 748px 宽的容器；选完联系人点发送后的 drawer-middle 用
+  // transform 排到侧栏右边（实测 x=401，几乎整个在屏外）。这里只在「真的溢出视口」时把它钉到视口，
+  // 不溢出的小对话框（如「要放弃所做选择吗？」）完全不动。
+  var clampAt = 0;
+  window.__clamp = function () { clampOverlays(); return document.querySelectorAll('.wtm-fs[data-wtm-clamp]').length; };
+  function clampOverlays() {
+    var now = Date.now();
+    if (now - clampAt < 200) return;
+    clampAt = now;
+    var vw = window.innerWidth;
+    var nodes = document.querySelectorAll('[data-testid="drawer-middle"], [data-testid="drawer-fullscreen"], [data-testid="chat-modal"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var e = nodes[i], r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+      var visible = r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none';
+      var mine = e.getAttribute('data-wtm-clamp') === '1';
+      if (!visible) {
+        if (mine) { e.classList.remove('wtm-fs'); e.removeAttribute('data-wtm-clamp'); }
+        continue;
+      }
+      // 只在「真的溢出视口」时钉一次；钉住后它就不溢出了，**不能再据此撤销**，
+      // 否则钉→量到不溢出→松→又溢出，界面每 200ms 抖一次（实测就是这样抖的）。
+      if (!mine) {
+        if (r.width <= vw + 1 && r.left >= -1 && r.right <= vw + 1) continue;
+        // 只钉「用户真的在看」的浮层：按落在视口里的比例算。
+        // 空的状态抽屉（drawer-middle）平时停在桌面两栏右侧、347px 里只露 11px（3%），
+        // 钉成全屏就是一张盖住整个界面的白板（实测联系人面板被盖成全白）；
+        // 而被裁的联系人面板/发送确认面板露出 89% 以上，必须钉。
+        var inside = Math.min(r.right, vw) - Math.max(r.left, 0);
+        if (inside / r.width < 0.5) continue;
+        // 再加一道命中测试：该点必须真的画的是它自己（不是别的已钉浮层）。
+        // 只按可见比例判会翻车：联系人面板钉成全屏后，空的 drawer-middle 也跟着被排到
+        // x=0 变成 100% 可见，钉上去就是一张盖住联系人列表的白板（实测全白）。
+        var vh = window.innerHeight;
+        var cx = Math.min(Math.max(r.left + 6, 6), vw - 6);
+        var cy = Math.min(Math.max(r.top + r.height / 2, 6), vh - 6);
+        var hit = document.elementFromPoint(cx, cy);
+        if (!hit || !(hit === e || e.contains(hit))) continue;
+        e.classList.add('wtm-fs');
+        e.setAttribute('data-wtm-clamp', '1');
+      }
+      // 钉住之后，WA 早先按宽容器算好的内层宽度（popup-contents 436、虚拟列表条目 430）
+      // 不会自己重算，仍会溢出 → 子层一律收进 100%
+      var kids = e.querySelectorAll('*');
+      for (var k = 0; k < kids.length; k++) {
+        var kr = kids[k].getBoundingClientRect();
+        if (kr.width > vw + 1) kids[k].style.setProperty('width', '100%', 'important');
+      }
+    }
+  }
+
   // ---- 底部输入条对齐原版手机 WhatsApp（v0.5.5）----
   // 原版：白色胶囊（表情 + 输入 + 回形针 + 相机）+ 胶囊外右侧绿色实心圆麦克风。
   // WA Web 是平铺一行（附加/表情/输入/麦克风）。这里只打标记（视觉在 mobile.css），
@@ -773,6 +828,7 @@
       try { enhanceCamera(); } catch (x) {}
       try { styleRecorder(); } catch (x) {}
       try { styleAttachMenu(); } catch (x) {}
+      try { clampOverlays(); } catch (x) {}
       try { styleComposer(); } catch (x) {}
     })
       .observe(document.documentElement, { childList: true, subtree: true });
@@ -783,7 +839,7 @@
     if (!t || !t.closest) return false;
     var el = t.closest('input, textarea, [contenteditable]');
     if (!el) return false;
-    return !!(el.closest('.two'));
+    return !!(el.closest('#app'));
   }
   ['pointerdown', 'touchstart'].forEach(function (ev) {
     document.addEventListener(ev, function (e) {

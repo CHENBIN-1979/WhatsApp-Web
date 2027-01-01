@@ -493,3 +493,18 @@ html.wtm body:has([data-testid="document-viewer"]) .wtrans-compose-btn { display
 html.wtm [data-testid="drawer-fullscreen"] {
   width: 100vw !important; max-width: 100vw !important; left: 0 !important; right: 0 !important;
 }
+
+/* ===== v0.5.18 浮层钳制（联系人 / 发送联系人确认） ===== */
+/* WA Web 按桌面两栏排这些浮层：「发送联系人」的 chat-modal 实测 436px 宽（x=-4，
+   搜索框圆角两侧被裁），选完联系人点发送后的 drawer-middle 用 transform 排到侧栏右边
+   （实测 x=401，几乎整个在屏外，用户反馈「新界面没有自动缩放」）。
+   mobile.js 只在它们真的溢出视口时补 wtm-fs（整屏化），不溢出的小对话框不动。 */
+html.wtm .wtm-fs [data-testid="popup-contents"],
+html.wtm .wtm-fs [data-testid="confirm-popup"],
+html.wtm .wtm-fs [role="list"] { width: 100% !important; max-width: 100vw !important; }
+/* 整屏浮层里给搜索框留出左右边距，别贴边 */
+html.wtm .wtm-fs [data-testid="chat-modal"] input { max-width: 100%; }
+
+/* 联系人选择面板钉住时给底部输入条让位：选中联系人后用户是靠输入条上的绿色箭头发送的，
+   铺满整屏会把它盖住（实测发不出去）。 */
+html.wtm .wtm-fs[data-testid="chat-modal"] { bottom: var(--wtm-bar) !important; height: auto !important; }
