@@ -686,7 +686,7 @@
     if (now - clampAt < 200) return;
     clampAt = now;
     var vw = window.innerWidth;
-    var nodes = document.querySelectorAll('[data-testid="drawer-middle"], [data-testid="drawer-fullscreen"], [data-testid="chat-modal"]');
+    var nodes = document.querySelectorAll('[data-testid="drawer-left"], [data-testid="drawer-middle"], [data-testid="drawer-fullscreen"], [data-testid="chat-modal"]');
     for (var i = 0; i < nodes.length; i++) {
       var e = nodes[i], r = e.getBoundingClientRect(), cs = getComputedStyle(e);
       var visible = r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none';
@@ -698,13 +698,20 @@
       // 只在「真的溢出视口」时钉一次；钉住后它就不溢出了，**不能再据此撤销**，
       // 否则钉→量到不溢出→松→又溢出，界面每 200ms 抖一次（实测就是这样抖的）。
       if (!mine) {
-        if (r.width <= vw + 1 && r.left >= -1 && r.right <= vw + 1) continue;
+        // WA 常驻三个空壳抽屉（drawer-left/middle/right）：visibility:visible、opacity:1 但
+        // innerText 为空、没有交互子节点（实测）。不先排掉它们，钉上去就是盖住界面的白板。
+        if (!(e.innerText || '').trim() && !e.querySelector('button, input, img, [role="menuitem"], [role="dialog"]')) continue;
         // 只钉「用户真的在看」的浮层：按落在视口里的比例算。
         // 空的状态抽屉（drawer-middle）平时停在桌面两栏右侧、347px 里只露 11px（3%），
         // 钉成全屏就是一张盖住整个界面的白板（实测联系人面板被盖成全白）；
         // 而被裁的联系人面板/发送确认面板露出 89% 以上，必须钉。
         var inside = Math.min(r.right, vw) - Math.max(r.left, 0);
         if (inside / r.width < 0.5) continue;
+        // 触发条件不只是「溢出视口」：用户反馈「要将 1 位联系人的信息发送到…」面板
+        // **偏心不居中**（实测 drawer-left 在 412 视口里占 64..401，左右各留白），
+        // 所以左右留白合计超过 24px 也要钉成整屏。
+        var gap = Math.max(r.left, 0) + Math.max(vw - r.right, 0);
+        if (r.width <= vw + 1 && gap <= 24) continue;
         // 再加一道命中测试：该点必须真的画的是它自己（不是别的已钉浮层）。
         // 只按可见比例判会翻车：联系人面板钉成全屏后，空的 drawer-middle 也跟着被排到
         // x=0 变成 100% 可见，钉上去就是一张盖住联系人列表的白板（实测全白）。
@@ -722,6 +729,51 @@
       for (var k = 0; k < kids.length; k++) {
         var kr = kids[k].getBoundingClientRect();
         if (kr.width > vw + 1) kids[k].style.setProperty('width', '100%', 'important');
+      }
+    }
+    genericClamp(vw);
+  }
+
+  // 通用浮层钳制。WA 的确认/选择类浮层（例：「要将 1 位联系人的信息发送到…」）用固定宽度
+  // 挂在 portal 里并按桌面两栏排版，单栏下会整体偏到右侧、右半边被屏幕裁掉（用户实测截图：
+  // 卡片左边界在屏宽 30% 处，标题都被截断）。枚举 data-testid 太脆（WA 改版就漏，v0.5.18
+  // 就是这么漏掉这个面板的），所以改成按几何判：
+  //   有层级(z-index 非 auto ≥100) + 尺寸够大 + 有内容 + 被右边缘裁掉或左右留白过大
+  //   + 落在视口内比例 ≥50% + 该位置画的确实是它自己 → 钉成整屏。
+  function genericClamp(vw) {
+    var vh = window.innerHeight;
+    var all = document.querySelectorAll('#app div, #app span');
+    for (var i = 0; i < all.length; i++) {
+      var e = all[i];
+      if (e.classList.contains('wtm-fs')) continue;
+      // 先用 offset* 粗筛（不触发 style 计算），把绝大多数普通节点排掉
+      if (e.offsetWidth < vw * 0.55 || e.offsetHeight < vh * 0.4) continue;
+      var cs = getComputedStyle(e);
+      // 只认「浮层」：fixed/absolute + 显式层级。消息气泡也带 z-index（尾巴/表情用），
+      // 实测把一个 msg-container 里的时间戳 DIV 钉成了全屏白板，所以再排除列表/消息流内部。
+      if (cs.position !== 'fixed' && cs.position !== 'absolute') continue;
+      if (cs.zIndex === 'auto' || +cs.zIndex < 100) continue;
+      if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) < 0.5) continue;
+      if (e.id === 'app') continue;
+      if (e.closest('#pane-side, .conversation-panel-messages, [data-testid="conversation-panel-messages"]')) continue;
+      if (e.parentElement && e.parentElement.closest('.wtm-fs[data-wtm-clamp]')) continue;
+      var r = e.getBoundingClientRect();
+      if (r.width < vw * 0.55 || r.height < vh * 0.4) continue;
+      var inside = Math.min(r.right, vw) - Math.max(r.left, 0);
+      // 门槛只要 15%：用户那种「748 宽卡片只有 38% 落在屏内」正是被裁得最狠的情况，
+      // 要求 ≥50% 反而会把它放过去。WA 停在屏外的空抽屉由「必须有内容」这道守卫排掉。
+      if (inside / r.width < 0.15) continue;
+      if (r.right <= vw + 4 && Math.max(r.left, 0) + Math.max(vw - r.right, 0) <= 24) continue;
+      if (!(e.innerText || '').trim() && !e.querySelector('button, input, img, [role="menuitem"], [role="dialog"]')) continue;
+      var cx = Math.min(Math.max(r.left + 6, 6), vw - 6);
+      var cy = Math.min(Math.max(r.top + r.height / 2, 6), vh - 6);
+      var hit = document.elementFromPoint(cx, cy);
+      if (!hit || !(hit === e || e.contains(hit))) continue;
+      e.classList.add('wtm-fs');
+      e.setAttribute('data-wtm-clamp', '1');
+      var gk = e.querySelectorAll('*');
+      for (var g = 0; g < gk.length; g++) {
+        if (gk[g].getBoundingClientRect().width > vw + 1) gk[g].style.setProperty('width', '100%', 'important');
       }
     }
   }

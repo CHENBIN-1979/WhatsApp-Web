@@ -22,7 +22,9 @@
   if (window.__wTranslateLoaded) return;
   window.__wTranslateLoaded = true;
 
-  const VERSION = '1.1.43';
+  // 翻译功能版本号：只在【翻译逻辑】变化时才升（上一次真变化 = v0.5.3 译文颜色可选）。
+  // 纯 UI/布局改动一律不动这里 —— APK 版本看 build.gradle 的 versionName。
+  const VERSION = '1.1.29';
   let enabled = true;
   const rowsByEl = new WeakMap();     // 文本元素 → 注入的译文行
   const clickTargets = new WeakMap(); // v1.1.22 点击翻译：文本元素 → {bubble, el, text, out}
