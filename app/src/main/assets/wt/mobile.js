@@ -274,11 +274,11 @@
     btn.type = 'button';
     btn.setAttribute('role', 'menuitem');
     btn.setAttribute('aria-label', '设置');
-    btn.style.cssText = 'display:flex;align-items:center;gap:16px;width:100%;padding:9px 24px;' +
-      'background:none;border:0;font-size:13.5px;color:#0a0a0a;text-align:left;cursor:pointer;box-sizing:border-box;';
+    btn.style.cssText = 'display:flex;align-items:center;width:100%;height:36px;padding:0;' +
+      'background:none;border:0;font-family:inherit;font-size:13.333px;color:#0a0a0a;text-align:left;cursor:pointer;box-sizing:border-box;';
     var ico = document.createElement('span');
     ico.textContent = '\u2699';
-    ico.style.cssText = 'font-size:16px;line-height:16px;width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;';
+    ico.style.cssText = 'width:40px;height:18px;display:inline-flex;align-items:center;justify-content:center;font-size:18px;line-height:18px;flex:0 0 auto;';
     var lbl = document.createElement('span');
     lbl.textContent = '设置';
     btn.appendChild(ico);
@@ -356,8 +356,7 @@
       ['字体放大', function () { appAct('zoomIn'); }],
       ['字体缩小', function () { appAct('zoomOut'); }],
       ['刷新', function () { appAct('reload'); }],
-      ['重新配对', function () { appAct('relink'); }],
-      ['WhatsApp 设置', function () { openSettings(); }]
+      ['重新配对', function () { appAct('relink'); }]
     ];
     appMenuEl = document.createElement('div');
     appMenuEl.id = 'wtm-app-menu';
