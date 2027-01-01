@@ -22,7 +22,7 @@
   if (window.__wTranslateLoaded) return;
   window.__wTranslateLoaded = true;
 
-  const VERSION = '1.1.28';
+  const VERSION = '1.1.29';
   let enabled = true;
   const rowsByEl = new WeakMap();     // 文本元素 → 注入的译文行
   const clickTargets = new WeakMap(); // v1.1.22 点击翻译：文本元素 → {bubble, el, text, out}
@@ -85,10 +85,16 @@
     const v = Math.min(22, Math.max(12, Number(px) || 15));
     try { document.documentElement.style.setProperty('--wtrans-fs', v + 'px'); } catch {}
   }
+  // v1.1.29 译文颜色：只收 #rrggbb（防脏值把整条 CSS 变量写坏），挂 <html> 全局生效
+  function applyTransColor(hex) {
+    const v = /^#[0-9a-fA-F]{6}$/.test(hex || '') ? hex : '#25d366';
+    try { document.documentElement.style.setProperty('--wtrans-color', v); } catch {}
+  }
   async function loadEnabled() {
-    const cfg = await chrome.storage.local.get(['enabled', 'transFontSize', BTN_POS_KEY]);
+    const cfg = await chrome.storage.local.get(['enabled', 'transFontSize', 'transColor', BTN_POS_KEY]);
     enabled = cfg.enabled !== false;
     applyFontSize(cfg.transFontSize);
+    applyTransColor(cfg.transColor);
     // v1.1.28：恢复用户上次拖放的按钮位置（没拖过则 null → 默认贴输入条右侧）
     const p = cfg[BTN_POS_KEY];
     if (p && Number.isFinite(p.left) && Number.isFinite(p.top)) {
@@ -96,7 +102,7 @@
       styleComposeBtn();
     }
     saveDiag(true);
-    cLog('info', `content v${VERSION} 启动（enabled=${enabled} 字号=${cfg.transFontSize || 15}px）`);
+    cLog('info', `content v${VERSION} 启动（enabled=${enabled} 字号=${cfg.transFontSize || 15}px 颜色=${cfg.transColor || '#25d366'}）`);
     // v1.1.23 心跳：拉起可能被回收的 service worker，顺便确认后台在线
     try { chrome.runtime.sendMessage({ type: 'wtranslate-backping' }, (res) => {
       if (chrome.runtime.lastError || !res?.ok) cLog('warn', '后台 SW 未响应（首次请求时会自动拉起）');
@@ -111,6 +117,9 @@
     }
     if (area === 'local' && changes.transFontSize) {
       applyFontSize(changes.transFontSize.newValue); // 弹窗拖字号 → 免刷新实时生效
+    }
+    if (area === 'local' && changes.transColor) {
+      applyTransColor(changes.transColor.newValue); // v1.1.29 弹窗选颜色 → 免刷新实时生效
     }
     if (area === 'local' && changes[BTN_POS_KEY]) {
       // v1.1.28 多标签页同步：另一个 WhatsApp 标签拖了按钮，这边跟着走

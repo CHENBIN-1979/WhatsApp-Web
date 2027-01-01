@@ -45,6 +45,14 @@
     .stats { color: #94a3b8; font-size: 11px; margin-top: 6px; }
     details { margin: 8px 0; }
     details summary { cursor: pointer; font-size: 13px; color: #1f2937; padding: 2px 0; user-select: none; }
+    /* v1.1.29 译文颜色：7 个基础色圆点，选中加黑环 */
+    .swatches { display: flex; gap: 9px; margin-top: 5px; flex-wrap: wrap; }
+    .sw {
+      width: 30px; height: 30px; border-radius: 50%; padding: 0; cursor: pointer;
+      border: 2px solid rgba(0, 0, 0, 0.12); box-shadow: none;
+    }
+    .sw:hover { transform: scale(1.12); }
+    .sw.sel { border: 3px solid #1f2937; box-shadow: 0 0 0 2px #fff inset; }
   </style>
 </head>
 <body>
@@ -124,6 +132,11 @@
   <div class="field" style="margin:8px 0">
     <label>译文字号：<b id="fontSizeVal">15px</b>（拖动即时生效，不用刷新页面）</label>
     <input type="range" id="fontSize" min="12" max="22" step="1" value="15" style="width:100%">
+  </div>
+
+  <div class="field" style="margin:8px 0">
+    <label>译文颜色：<b id="transColorVal">绿色</b>（点一下即时生效，不用刷新页面）</label>
+    <div class="swatches" id="transColorRow"></div>
   </div>
 
   <div class="btns">

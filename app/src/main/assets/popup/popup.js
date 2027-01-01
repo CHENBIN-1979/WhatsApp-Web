@@ -9,6 +9,42 @@ const FIELDS = ['apiBase', 'apiKey', 'model', 'temperature'];
 const CLOUD_BASE = 'https://api.scnet.cn/api/llm/v1';
 const DEFAULT_MODEL = 'Qwen3.8-Flash';
 
+// ---------------- v1.1.29 译文颜色（7 种基础色） ----------------
+// 默认绿 = 原 WhatsApp 品牌绿（老用户视觉不变）。黄/青取深一档：译文落在白底行上，
+// 纯黄 #ffff00 / 纯青 #00ffff 白底几乎看不见。
+const TRANS_COLOR_DEFAULT = '#25d366';
+const TRANS_COLORS = [
+  { name: '红色', hex: '#e5484d' },
+  { name: '橙色', hex: '#f76808' },
+  { name: '黄色', hex: '#ca8a04' },
+  { name: '绿色', hex: '#25d366' },
+  { name: '青色', hex: '#0891b2' },
+  { name: '蓝色', hex: '#2563eb' },
+  { name: '紫色', hex: '#7c3aed' },
+];
+
+function renderTransColors(cur) {
+  const row = $('transColorRow');
+  if (!row) return;
+  const hex = TRANS_COLORS.some((c) => c.hex === cur) ? cur : TRANS_COLOR_DEFAULT;
+  row.innerHTML = '';
+  for (const c of TRANS_COLORS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'sw' + (c.hex === hex ? ' sel' : '');
+    b.style.background = c.hex;
+    b.title = c.name + ' ' + c.hex;
+    b.addEventListener('click', () => {
+      renderTransColors(c.hex);
+      // content.js 的 storage.onChanged 立即改 --wtrans-color，已显示的译文也跟着变，不用刷新
+      chrome.storage.local.set({ transColor: c.hex });
+    });
+    row.appendChild(b);
+  }
+  const sel = TRANS_COLORS.find((c) => c.hex === hex);
+  $('transColorVal').textContent = sel ? sel.name : '绿色';
+}
+
 // 端点规范化（与 background.js 同规则）：补 scheme / 补 /v1 / 去尾斜杠
 function normalizeEndpoint(raw) {
   let s = String(raw || '').trim();
@@ -210,7 +246,7 @@ async function persistProfiles() {
 
 async function load() {
   const cfg = await chrome.storage.local.get([
-    ...FIELDS, 'enabled', 'fast', 'customDict', 'customDictEx', 'dictMode', 'transFontSize',
+    ...FIELDS, 'enabled', 'fast', 'customDict', 'customDictEx', 'dictMode', 'transFontSize', 'transColor',
     'profiles', 'activeProfile', 'dictOpen', 'exOpen',
   ]);
   $('enabled').checked = cfg.enabled !== false;
@@ -228,6 +264,7 @@ async function load() {
   const fs = Math.min(22, Math.max(12, Number(cfg.transFontSize) || 15));
   $('fontSize').value = String(fs);
   $('fontSizeVal').textContent = fs + 'px';
+  renderTransColors(cfg.transColor); // v1.1.29 译文颜色回显选中
   $('dictBox').open = cfg.dictOpen === true;
   $('exBox').open = cfg.exOpen === true;
   if (needMigrate) {

@@ -32,12 +32,14 @@
 }
 
 .wtrans-out .wtrans-tag {
-  color: #128c7e;
-  background: rgba(18, 140, 126, 0.14);
+  /* v1.1.29 跟随译文颜色（底色用 color-mix 调成 14% 透明度，Chrome 111+ 支持） */
+  color: var(--wtrans-color, #128c7e);
+  background: color-mix(in srgb, var(--wtrans-color, #128c7e) 14%, transparent);
 }
 
 .wtrans-body {
-  color: #25d366; /* v1.1.6 用户要求绿色（WhatsApp 品牌绿，深色/浅色主题均可读） */
+  /* v1.1.29 译文颜色可选：content.js 把 --wtrans-color 挂到 <html>（默认 WhatsApp 品牌绿） */
+  color: var(--wtrans-color, #25d366);
 }
 
 /* v1.1.23 字号即时生效：加在 .wtrans-body 上并用 !important——
@@ -109,7 +111,7 @@
   border-radius: 4px;
   font-size: 14px;
   line-height: 1.4;
-  color: #25d366;
+  color: var(--wtrans-color, #25d366); /* v1.1.29 跟随译文颜色 */
   cursor: pointer;
   user-select: none;
   opacity: 0.85;
@@ -117,7 +119,7 @@
 }
 
 .wtrans-refresh:hover {
-  background: rgba(37, 211, 102, 0.18);
+  background: color-mix(in srgb, var(--wtrans-color, #25d366) 18%, transparent);
   transform: rotate(90deg);
   opacity: 1;
 }
