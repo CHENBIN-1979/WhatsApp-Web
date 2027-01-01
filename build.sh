@@ -5,5 +5,8 @@ cd "$(dirname "$0")"
 export ANDROID_HOME=/home/chenbin/Android
 export ANDROID_SDK_ROOT=/home/chenbin/Android
 ~/gradle-8.10.2/bin/gradle --no-daemon assembleDebug
-cp app/build/outputs/apk/debug/app-debug.apk wa-webview-translate-debug.apk
-ls -la wa-webview-translate-debug.apk
+VERSION=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle | head -1)
+[ -z "$VERSION" ] && VERSION=$(sed -n 's/.*versionName "\([^"]*\)".*/\1/p' app/build.gradle | head -1)
+cp app/build/outputs/apk/debug/app-debug.apk "WhatsApp-Web-v${VERSION}-debug.apk"
+cp app/build/outputs/apk/debug/app-debug.apk WhatsApp-Web-debug.apk
+ls -la WhatsApp-Web*.apk

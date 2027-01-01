@@ -49,8 +49,9 @@ SettingsActivity        复用 popup.html
 ## 构建 / 安装
 
 ```bash
-./build.sh                                    # 需要 ANDROID_HOME、gradle 8.10.2、JDK17
-adb install -r wa-webview-translate-debug.apk  # debug 签名，可直接装
+./build.sh                                    # 需 ANDROID_HOME、gradle 8.10.2、JDK17
+# 产物：WhatsApp-Web-v<版本>-debug.apk（及最新副本 WhatsApp-Web-debug.apk）
+adb install -r WhatsApp-Web-v0.5.1-debug.apk   # debug 签名，可直接装
 ```
 
 - minSdk 29 / compileSdk 35 / AGP 8.7.0 / Kotlin 1.9.24
