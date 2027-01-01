@@ -206,10 +206,26 @@
     }
     // v0.4.8：聊天页头部搜索按钮（原版没有）——按 svg title 兜底（跨语言）
     var hb = document.querySelectorAll('#main header button');
+    var hh = document.querySelector('#main header');
     for (var k = 0; k < hb.length; k++) {
       var tt = hb[k].querySelector('title');
-      if (tt && tt.textContent === 'ic-search' && hb[k].style.display !== 'none') {
-        hb[k].style.display = 'none';
+      if (!tt || tt.textContent !== 'ic-search') continue;
+      if (hb[k].style.display !== 'none') hb[k].style.display = 'none';
+      // v0.4.9：搜索按钮隐藏后，它的 3 层 0 宽包装（还带 8px margin）和旁边的 1px 竖线
+      // 分隔符仍占位 → 摄像机图标被顶在中间（用户：摄像机要靠右）。一起藏掉。
+      var up = hb[k].parentElement;
+      while (up && up !== hh && up.getBoundingClientRect().width < 1) {
+        if (up.style.display !== 'none') up.style.display = 'none';
+        up = up.parentElement;
+      }
+      if (up && up !== hh) {
+        var kids = up.children;
+        for (var s = 0; s < kids.length; s++) {
+          var kr = kids[s].getBoundingClientRect();
+          if (kr.width <= 1 && kr.height > 8 && kids[s].style.display !== 'none') {
+            kids[s].style.display = 'none';
+          }
+        }
       }
     }
     if (!document.getElementById('wtm-settings-btn')) {
