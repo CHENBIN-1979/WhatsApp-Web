@@ -386,8 +386,18 @@
     for (var i = 0; i < albums.length; i++) {
       var a = albums[i];
       var aw = a.getBoundingClientRect().width;
-      if (!(aw > 0)) continue;
-      var z = aw > maxW ? (maxW / aw) : 1;
+      // 虚拟列表会复用节点：消息换了就重置基准宽
+      var mEl = a.closest ? a.closest('[data-testid^="conv-msg-"]') : null;
+      var mid = mEl ? mEl.getAttribute('data-testid') : '';
+      if (mid && a.dataset.wtmMsg !== mid) {
+        try { a.dataset.wtmMsg = mid; delete a.dataset.wtmBaseW; } catch (x) {}
+      }
+      // 基准宽用 dataset 记（取观察到的最大值）：某些 WebView 的 gBCR 会返回 zoom 后的宽，
+      // 若拿当前宽反复算会 zoom 在 0.82↔1 之间振荡（用户：多图一直在缩放）。
+      var base = parseFloat(a.dataset.wtmBaseW || '0');
+      if (aw > base) { base = aw; try { a.dataset.wtmBaseW = String(base); } catch (x) {} }
+      if (!(base > 0)) continue;
+      var z = base > maxW ? (maxW / base) : 1;
       var zs = String(Math.round(z * 1000) / 1000);
       if (a.style.zoom !== zs) {
         try { a.style.zoom = zs; } catch (x) {}
