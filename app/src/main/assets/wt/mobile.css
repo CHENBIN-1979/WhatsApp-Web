@@ -254,6 +254,10 @@ html.wtm #main footer [data-wtm-role="mic"] span { background-color: transparent
 #wtm-cam-btn:active { background: rgba(11, 20, 26, 0.06); }
 #wtm-cam-btn svg { width: 24px; height: 24px; display: block; fill: currentColor; }
 
+/* 输入条整条给实色底：用户反馈胶囊/话筒背后透出聊天壁纸涂鸦（原版是壁纸，但他要遮住）。
+   颜色用 #main 的底色 #f5f1eb，和聊天区同色，看着就是一条干净底栏。 */
+html.wtm #main footer { background-color: #f5f1eb !important; }
+
 /* 相机界面的翻转按钮（原版在快门右边；WA 网页版没有这个键） */
 #wtm-flip-btn {
   position: fixed; right: 20px; bottom: 34px; z-index: 9999;
