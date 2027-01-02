@@ -515,7 +515,7 @@
   // 之前注入的「视频 / 照片 / 视频留言」模式条只是装饰文字，点着没反应（用户反馈）。
   // 现在：点「视频」切模式 → 快门键变成录制键（MediaRecorder 录 WA 正在用的那条流）
   // → 再点停止 → 用 WA 自己的文件输入把录好的视频送进预览页（用户再点发送）。
-  var _wtmCamMode = 'photo';
+  var _wtmCamMode = 'photo', _wtmCamDlg = null, _wtmCamAnc = null;
 
   function camPickVideo() {
     var vs = document.querySelectorAll('video'), best = null;
@@ -766,6 +766,28 @@
       if (_wtmMp4) { clearInterval(_wtmMp4.timer); try { _wtmMp4.enc.close(); } catch (x) {} _wtmMp4 = null; }
       if (document.documentElement.classList.contains('wtm-cam-rec')) document.documentElement.classList.remove('wtm-cam-rec');
       _wtmCamMode = 'photo';
+      // 相机弹窗（常常挂在 WA 的 confirm-popup 弹窗容器里）被我们的钳制钉成了整屏：
+      // 关相机后如果不马上摘掉，那块 100vw 的米白底会盖住界面，要等 unpinStale 慢慢超时
+      // （用户实测：点 ✕ 关相机后「出现全面白色，要等一会儿才回到聊天框」）。
+      if (_wtmCamDlg) {
+        var up2 = _wtmCamDlg, hops2 = 0;
+        while (up2 && hops2++ < 8) {
+          if (up2.classList && up2.classList.contains('wtm-fs')) {
+            up2.classList.remove('wtm-fs'); up2.removeAttribute('data-wtm-clamp'); up2.removeAttribute('data-wtm-miss');
+          }
+          up2 = up2.parentElement;
+        }
+        _wtmCamDlg = null;
+      }
+      if (_wtmCamAnc) {
+        for (var ai = 0; ai < _wtmCamAnc.length; ai++) {
+          var ae = _wtmCamAnc[ai];
+          if (ae && ae.classList && ae.classList.contains('wtm-fs')) {
+            ae.classList.remove('wtm-fs'); ae.removeAttribute('data-wtm-clamp'); ae.removeAttribute('data-wtm-miss');
+          }
+        }
+        _wtmCamAnc = null;
+      }
       for (var z = 0; z < OURS.length; z++) { var o = document.getElementById(OURS[z]); if (o) o.remove(); }
       return;
     }
@@ -776,6 +798,12 @@
       p = p.parentElement;
     }
     if (dlg) {
+      _wtmCamDlg = dlg;
+      // 顺手把祖先链记下来：相机弹窗被 WA 卸载后 parentElement 是 null，那时再往上找就晚了。
+      // 关相机时要把这些祖先上的 wtm-fs 立刻摘掉（否则留一片 100vw 米白盖住界面）。
+      _wtmCamAnc = [];
+      var ua = dlg.parentElement, ha = 0;
+      while (ua && ha++ < 8) { _wtmCamAnc.push(ua); ua = ua.parentElement; }
       if (dlg.getAttribute('data-wtm-cam') !== '1') dlg.setAttribute('data-wtm-cam', '1');
       // 祖先若带 transform（WA 容器动画残留 → 营地包含块），fixed 的取景/按钮就会相对它定位：
       // 实测 video 盒子跑到 [-14,1,412,683]（右边一条黑边）。同一个坑，清掉。
@@ -1147,6 +1175,9 @@
     for (var i = 0; i < list.length; i++) {
       var e = list[i];
       if (e.classList.contains('wtm-fs')) continue;
+      // 里面装着相机界面（[data-wtm-cam]）的容器不要钉：相机界面关掉后这块 100vw 的
+      // .wtm-fs 米白底会盖住界面，造成「点 ✕ 后一片白，要等一会儿才回聊天框」。
+      if (e.getAttribute('data-wtm-cam') === '1' || e.querySelector('[data-wtm-cam]')) continue;
       var r = e.getBoundingClientRect();
       if (r.width < vw * 0.55 || r.height < vh * 0.4) continue;
       var gap = Math.max(r.left, 0) + Math.max(vw - r.right, 0);
@@ -1330,6 +1361,8 @@
       // 天然"溢出"，祖先 wa-web-main-screen 又带 z-index:100 → 一路判据全过）。
       // 只排 `.two` 这一层：发送确认页那种容器不是 .two，仍然能被钉。
       if (e.id === 'app' || e.classList.contains('two')) continue;
+      // 装着相机界面的容器不钉（同 kickPods 里的理由：关相机后会留一片米白盖住界面）
+      if (e.getAttribute('data-wtm-cam') === '1' || e.querySelector('[data-wtm-cam]')) continue;
       if (e.closest('#pane-side, .conversation-panel-messages, [data-testid="conversation-panel-messages"]')) continue;
       if (e.parentElement && e.parentElement.closest('.wtm-fs[data-wtm-clamp]')) continue;
       // 里面已经钉了更内层的，就别再钉容器：实测把外层 confirm-popup 一起钉上去，
