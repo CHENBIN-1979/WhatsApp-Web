@@ -613,16 +613,108 @@
     });
   }
 
+  /* 录像产物优先级（v0.5.33）：用户真机实测 WebCodecs 探到编码器、但第一帧 encode 就抛，
+     停止时弹「没录到画面」。Android WebView 更稳的路是 MediaRecorder 直出 MP4/H.264
+     （走 MediaCodec 硬编、自带麦克风，产物魔数是 ftyp，正好在 WA 的白名单里）。
+     ① MediaRecorder+MP4  ② WebCodecs+mp4-muxer  ③ MediaRecorder+webm（补 Duration） */
+  function camRecorderType() {
+    if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return { mp4: '', webm: '' };
+    function pick(ts) { for (var i = 0; i < ts.length; i++) { try { if (MediaRecorder.isTypeSupported(ts[i])) return ts[i]; } catch (x) {} } return ''; }
+    return {
+      mp4: pick(['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4']),
+      webm: pick(['video/webm;codecs=vp8', 'video/webm'])
+    };
+  }
+
+  function camBeginRecMR(v, mt) {
+    var vt = null;
+    try { vt = v.srcObject.getVideoTracks()[0] || null; } catch (x) {}
+    if (!vt) { camlog('MR: no video track'); camToast('没拿到相机画面，请重开相机'); return; }
+    var go = function (at) {
+      var st = null;
+      try { st = at ? new MediaStream([vt, at]) : new MediaStream([vt]); }
+      catch (x) { camlog('MR stream err ' + (x && x.message)); camToast('录像启动失败：' + (x && x.message)); return; }
+      var rec = null, chunks = [];
+      try { rec = new MediaRecorder(st, { mimeType: mt, videoBitsPerSecond: 2500000 }); }
+      catch (x) {
+        camlog('MR ctor err ' + (x && x.message));
+        try { rec = new MediaRecorder(st); }
+        catch (y) { camlog('MR plain err ' + (y && y.message)); camToast('录像启动失败：' + (x && x.message)); return; }
+      }
+      var kill = function () { try { if (at) at.stop(); } catch (x) {} };
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+      rec.onerror = function (e) { camlog('MR rec err ' + ((e && e.error && (e.error.name || e.error.message)) || 'x')); };
+      rec.onstop = function () {
+        kill();
+        var M = _wtmMp4; _wtmMp4 = null;
+        if (M && M.timer) { try { clearInterval(M.timer); } catch (x) {} }
+        camTimerHide();
+        document.documentElement.classList.remove('wtm-cam-rec');
+        var ty = '';
+        try { ty = (rec.mimeType || mt).split(';')[0]; } catch (x) { ty = 'video/mp4'; }
+        camFinishMR(new Blob(chunks, { type: ty }), M ? (performance.now() - M.t0) : 0);
+      };
+      try { rec.start(250); }
+      catch (x) { kill(); camlog('MR start err ' + (x && x.message)); camToast('录像启动失败：' + (x && x.message)); return; }
+      _wtmMp4 = { mr: rec, t0: performance.now(), st: st, timer: setInterval(camTimerTick, 250) };
+      document.documentElement.classList.add('wtm-cam-rec');
+      camTimerShow();
+      camlog('MR start ' + mt);
+    };
+    // 顺带录麦克风；拿不到（权限/被占）就只录画面，且最多等 1.5s，别把快门卡住
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      var done = false;
+      var to = setTimeout(function () { if (!done) { done = true; go(null); } }, 1500);
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(function (as) {
+        if (done) { try { as.getTracks().forEach(function (t) { t.stop(); }); } catch (x) {} return; }
+        done = true; clearTimeout(to); go((as.getAudioTracks && as.getAudioTracks()[0]) || null);
+      }, function () { if (done) return; done = true; clearTimeout(to); go(null); });
+    } else go(null);
+  }
+
+  function camFinishMR(blob, dur) {
+    if (!blob || blob.size < 2048) { camlog('MR too small ' + (blob && blob.size)); camToast('没录到画面，请再试一次'); return; }
+    camToast('正在发送视频…');
+    var send = function (b, ext, mime) { camSendFile(new File([b], 'video.' + ext, { type: mime })); };
+    blob.slice(0, 12).arrayBuffer().then(function (ab) {
+      var u = new Uint8Array(ab);
+      var mp4 = u[4] === 0x66 && u[5] === 0x74 && u[6] === 0x79 && u[7] === 0x70;
+      var webm = u[0] === 0x1a && u[1] === 0x45 && u[2] === 0xdf && u[3] === 0xa3;
+      camlog('MR blob=' + blob.size + ' mp4=' + mp4 + ' webm=' + webm + ' dur=' + Math.round(dur));
+      if (webm) {
+        // webm 的 Duration 是 Infinity，WA 与播放器都不认 → 补上再发
+        if (window.ysFixWebmDuration && dur > 0) {
+          window.ysFixWebmDuration(blob, Math.round(dur)).then(function (b2) { send(b2, 'webm', 'video/webm'); },
+            function () { send(blob, 'webm', 'video/webm'); });
+          return;
+        }
+        send(blob, 'webm', 'video/webm'); return;
+      }
+      send(blob, 'mp4', 'video/mp4');
+    }, function () { send(blob, 'mp4', 'video/mp4'); });
+  }
+
   function camStartRec() {
     var v = camPickVideo();
     if (!v || !v.srcObject) { camlog('rec: no video'); camToast('没拿到相机画面，请重开相机'); return; }
-    if (!window.VideoEncoder || !window.Mp4Muxer) { camlog('no webcodecs/muxer'); camToast('这台设备不支持录制视频'); return; }
-    camToast('准备录像…');
-    camProbeCodec().then(function (cand) {
-      if (!cand) { camlog('no codec'); camToast('这台设备不支持录制视频'); return; }
-      camlog('codec ' + cand.c);
-      camBeginRec(v, cand);
-    });
+    var t = camRecorderType();
+    camlog('rec paths mp4=' + (t.mp4 || '-') + ' webm=' + (t.webm || '-') + ' webcodecs=' + !!window.VideoEncoder);
+    if (t.mp4) { camBeginRecMR(v, t.mp4); return; }
+    if (window.VideoEncoder && window.Mp4Muxer) {
+      camToast('准备录像…');
+      camProbeCodec().then(function (cand) {
+        if (!cand) {
+          camlog('no webcodecs codec');
+          if (t.webm) { camBeginRecMR(v, t.webm); return; }
+          camToast('这台设备不支持录制视频'); return;
+        }
+        camlog('codec ' + cand.c);
+        camBeginRec(v, cand);
+      });
+      return;
+    }
+    if (t.webm) { camBeginRecMR(v, t.webm); return; }
+    camlog('no recorder path'); camToast('这台设备不支持录制视频');
   }
 
   /* 录制计时（原版那颗红色 00:02 药丸）：用户实测「录像没有效果且没有录制时间」，
@@ -651,10 +743,10 @@
       var cx = cv.getContext('2d');
       var target = new Mp4Muxer.ArrayBufferTarget();
       var muxer = new Mp4Muxer.Muxer({ target: target, video: { codec: cand.m, width: w, height: h }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
-      var M = { n: 0, w: w, h: h, t0: performance.now(), enc: null, timer: 0, muxer: muxer, target: target };
+      var M = { n: 0, out: 0, w: w, h: h, t0: performance.now(), enc: null, timer: 0, muxer: muxer, target: target };
       var enc = new VideoEncoder({
-        output: function (chunk, meta) { try { muxer.addVideoChunk(chunk, meta); } catch (e) { camlog('mux err ' + (e && e.message)); } },
-        error: function (e) { camlog('enc err ' + (e && e.message)); }
+        output: function (chunk, meta) { M.out++; try { muxer.addVideoChunk(chunk, meta); } catch (e) { camlog('mux err ' + (e && e.message)); } },
+        error: function (e) { M.ferr = 'enc:' + ((e && (e.name || e.message)) || 'x'); camlog('enc err ' + (e && e.message)); }
       });
       enc.configure({ codec: cand.c, width: w, height: h, bitrate: 1500000, framerate: 24 });
       M.enc = enc;
@@ -664,9 +756,13 @@
           cx.drawImage(v, 0, 0, w, h);
           var ts = Math.round((performance.now() - M.t0) * 1000);
           var fr = new VideoFrame(cv, { timestamp: ts });
-          enc.encode(fr, { keyFrame: (M.n % 24) === 0 });
-          fr.close(); M.n++; camTimerTick();
-        } catch (e) {}
+          M.n++; camTimerTick();
+          // 帧数按「已取到画面」计，encode 抛错单独记：否则编码器一挂 M.n 永远 0，
+          // 用户只看到「没录到画面」，查不到是编码环节坏（真机就是这样误判过）
+          try { enc.encode(fr, { keyFrame: (M.n % 24) === 0 }); }
+          catch (e2) { M.ferr = 'encode:' + ((e2 && (e2.name || e2.message)) || 'x'); camlog('frame encode err ' + (e2 && e2.message)); }
+          try { fr.close(); } catch (x) {}
+        } catch (e) { if (!M.ferr) M.ferr = 'frame:' + ((e && (e.name || e.message)) || 'x'); }
       }, 42);
       _wtmMp4 = M;
       document.documentElement.classList.add('wtm-cam-rec');
@@ -677,11 +773,24 @@
   function camStopRec() {
     var M = _wtmMp4;
     if (!M) return;
+    if (M.mr) {
+      // MediaRecorder 路径：blob 要等 onstop 才完整，收尾在 onstop 里做
+      try { if (M.mr.state !== 'inactive') M.mr.stop(); }
+      catch (x) {
+        _wtmMp4 = null;
+        try { clearInterval(M.timer); } catch (x2) {}
+        camTimerHide();
+        document.documentElement.classList.remove('wtm-cam-rec');
+        camlog('MR stop err ' + (x && x.message)); camToast('录像停止失败：' + (x && x.message));
+      }
+      return;
+    }
     _wtmMp4 = null;
     clearInterval(M.timer);
     camTimerHide();
     document.documentElement.classList.remove('wtm-cam-rec');
-    if (M.n < 3) { camlog('too few frames ' + M.n); camToast('没录到画面，请再试一次'); return; }
+    if (M.n < 3) { camlog('too few frames ' + M.n + ' ferr=' + (M.ferr || '-')); camToast('没录到画面' + (M.ferr ? '（' + M.ferr + '）' : '') + '，请再试一次'); return; }
+    if (!M.out) { camlog('no encoded chunk; ferr=' + (M.ferr || '-')); camToast('编码器没有输出' + (M.ferr ? '（' + M.ferr + '）' : '') + '，请再试一次'); return; }
     camToast('正在发送视频…');
     try {
       M.enc.flush().then(function () {
@@ -803,6 +912,12 @@
     root = top;
     if (!root || !root.classList) root = document.body;
     if (!root.classList.contains('wtm-mediaedit')) root.classList.add('wtm-mediaedit');
+    // 编辑页容器实测从 y=64 起、只到 832（视口 896）→ 屏幕底部露出两条聊天气泡（用户截图）。
+    // 钉成真全屏，并补发一次 resize 让 WA 重算图片与底栏尺寸。
+    if (!root.classList.contains('wtm-mediafull')) {
+      root.classList.add('wtm-mediafull');
+      setTimeout(function () { try { window.dispatchEvent(new Event('resize')); } catch (x) {} }, 80);
+    }
     // 编辑页容器实测只有 402 宽且从 x=1 起（视口 403），右边露一条页面底色 → 打开期间把 body 压成深色
     if (!document.documentElement.classList.contains('wtm-mediaopen')) document.documentElement.classList.add('wtm-mediaopen');
     // 只染根容器没用：WA 在里面还铺了一层纯白 DIV（实测 0,108 403x724 bg=rgb(255,255,255)）

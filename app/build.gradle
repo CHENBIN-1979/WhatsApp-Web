@@ -9,8 +9,8 @@ android {
         applicationId 'id.co.wawebtranslate'
         minSdk 29
         targetSdk 35
-        versionCode 55
-        versionName '0.5.32'
+        versionCode 56
+        versionName '0.5.33'
         buildConfigField 'String', 'APP_VERSION', "\"${versionName}\""
     }
 
