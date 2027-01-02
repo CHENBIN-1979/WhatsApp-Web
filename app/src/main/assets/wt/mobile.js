@@ -487,7 +487,17 @@
           try {
             if (c && c.video) {
               var v = (typeof c.video === 'object' && c.video) ? c.video : {};
-              c = { audio: c.audio, video: Object.assign({}, v, { facingMode: { ideal: _wtmFacing } }) };
+              var want = Object.assign({}, v, { facingMode: { ideal: _wtmFacing } });
+              // facingMode:{ideal} 在 Android WebView 上不一定真的换设备（用户实测翻转没反应）。
+              // 有设备标签时直接按目标朝向挑 deviceId 用 exact；失败再退回只带 facingMode。
+              var pre = _md.enumerateDevices ? _md.enumerateDevices() : null;
+              return Promise.resolve(pre).catch(function () { return []; }).then(function (devs) {
+                var pick = camPickDeviceId(devs, _wtmFacing);
+                var base = { audio: c.audio, video: want };
+                if (!pick) return _origGUM(base);
+                var w2 = Object.assign({}, want, { deviceId: { exact: pick } });
+                return _origGUM({ audio: c.audio, video: w2 }).catch(function () { return _origGUM(base); });
+              });
             }
           } catch (e) {}
           return _origGUM(c);
@@ -514,6 +524,48 @@
       if (rr.width > 120 && rr.height > 120) { best = vs[k]; break; }
     }
     return best;
+  }
+
+  // 按设备标签（"camera2 0, facing back" / "… facing front"）挑出目标朝向的 deviceId
+  function camPickDeviceId(devs, facing) {
+    var pick = null;
+    (devs || []).forEach(function (d) {
+      if (!d || d.kind !== 'videoinput' || !d.deviceId) return;
+      var lb = (d.label || '').toLowerCase();
+      var front = lb.indexOf('front') >= 0 || lb.indexOf('user') >= 0 || lb.indexOf('前') >= 0;
+      var back = lb.indexOf('back') >= 0 || lb.indexOf('rear') >= 0 || lb.indexOf('environment') >= 0 || lb.indexOf('后') >= 0;
+      if (facing === 'user' && front) pick = d.deviceId;
+      else if (facing === 'environment' && back) pick = d.deviceId;
+    });
+    // 标签认不出朝向时（个别 WebView 给空 label）：两台摄像头就取不是当前那个
+    if (!pick) {
+      var cur = '';
+      try {
+        var vs = document.querySelectorAll('video');
+        for (var i = 0; i < vs.length; i++) {
+          var s = vs[i].srcObject; if (!s) continue;
+          var t = s.getVideoTracks && s.getVideoTracks()[0];
+          var st = t && t.getSettings ? t.getSettings() : null;
+          if (st && st.deviceId) { cur = st.deviceId; break; }
+        }
+      } catch (x) {}
+      var list = (devs || []).filter(function (d) { return d && d.kind === 'videoinput' && d.deviceId; });
+      if (cur && list.length >= 2) {
+        var others = list.filter(function (d) { return d.deviceId !== cur; });
+        if (others.length === 1) pick = others[0].deviceId;
+      }
+    }
+    return pick;
+  }
+
+  // 相机界面上的短提示（翻转结果是成功还是失败，让用户一眼能看到并回报）
+  function camToast(msg) {
+    var t = document.getElementById('wtm-cam-toast');
+    if (!t) { t = document.createElement('div'); t.id = 'wtm-cam-toast'; document.body.appendChild(t); }
+    t.textContent = msg;
+    t.style.display = 'block';
+    clearTimeout(t.__wtmH);
+    t.__wtmH = setTimeout(function () { t.style.display = 'none'; }, 2600);
   }
 
   // 录像：WebCodecs 编 H.264 + mp4-muxer 封成 mp4。
@@ -867,51 +919,51 @@
       btn.addEventListener('click', function (e) {
         e.preventDefault(); e.stopPropagation();
         var v = camPickVideo();
-        if (!v || !v.srcObject) return;
         var cur = '';
-        try { var t0 = v.srcObject.getVideoTracks()[0]; cur = (t0.getSettings && t0.getSettings().facingMode) || ''; } catch (x) {}
+        try { var t0 = v && v.srcObject ? v.srcObject.getVideoTracks()[0] : null; cur = (t0 && t0.getSettings && t0.getSettings().facingMode) || ''; } catch (x) {}
         var target = cur === 'user' ? 'environment' : cur === 'environment' ? 'user' : (_wtmFacing === 'user' ? 'environment' : 'user');
         _wtmFacing = target;
-        try { v.srcObject.getTracks().forEach(function (t) { t.stop(); }); } catch (x) {}
-        // 只给 facingMode:{ideal} 换不动（用户实测按了没反应）：WebView 不一定按 ideal 选摄像头。
-        // 改成先 enumerateDevices 按标签找 front/back 的 deviceId，用 exact 指定；拿不到设备
-        // 标签再退回 facingMode。换流失败（旧相机未释放）重试 3 次，成功后把流挂回所有 video
-        // （WA 会重建 <video> 节点，1.5s 内保持挂载）。
-        var tries = 0;
-        function attempt() {
-          tries++;
-          var want = { video: { facingMode: { ideal: target } }, audio: false };
-          var pre;
-          try { pre = navigator.mediaDevices.enumerateDevices ? navigator.mediaDevices.enumerateDevices() : null; } catch (x) { pre = null; }
-          Promise.resolve(pre).catch(function () { return []; }).then(function (devs) {
-            var pick = null;
-            (devs || []).forEach(function (d) {
-              if (!d || d.kind !== 'videoinput' || !d.deviceId) return;
-              var lb = (d.label || '').toLowerCase();
-              var front = lb.indexOf('front') >= 0 || lb.indexOf('user') >= 0 || lb.indexOf('前') >= 0;
-              var back = lb.indexOf('back') >= 0 || lb.indexOf('rear') >= 0 || lb.indexOf('environment') >= 0 || lb.indexOf('后') >= 0;
-              if (target === 'user' && front) pick = d.deviceId;
-              else if (target === 'environment' && back) pick = d.deviceId;
-            });
-            if (pick) want.video.deviceId = { exact: pick };
-            return navigator.mediaDevices.getUserMedia(want);
-          }).then(function (s) {
-            if (!s) throw new Error('no-stream');
-            var vv = camPickVideo() || v;
-            vv.srcObject = s;
-            var t1 = Date.now();
-            var iv = setInterval(function () {
-              var vs2 = document.querySelectorAll('video');
-              for (var j = 0; j < vs2.length; j++) {
-                if (vs2[j].getBoundingClientRect().width > 120 && vs2[j].srcObject !== s) { try { vs2[j].srcObject = s; } catch (x) {} }
+        camToast('切换到' + (target === 'user' ? '前置' : '后置') + '摄像头…');
+        // 上一版是在原 <video> 上自己换 srcObject（先 stop 旧轨道再 getUM）：Android 上同一个
+        // 摄像头立刻重开经常失败，而且 WA 组件会把 srcObject 重置回去 → 用户实测“翻转没反应”。
+        // 改成：关掉 WA 的相机弹窗再重新打开 —— WA 会重新 getUM，wrapper 按新的 _wtmFacing
+        // 注入 deviceId 精确选设备（走已经能进相机的同一条路）。
+        var hb = document.querySelector('[data-wtm-cam] header button') || document.querySelector('[data-wtm-cam] [role="button"]');
+        if (hb) { try { hb.click(); } catch (x) {} } else camToast('找不到相机关闭键');
+        setTimeout(function () {
+          var cb = document.getElementById('wtm-cam-btn');
+          if (cb) { cb.click(); return; }
+          // 不在会话页 / 没注入相机键时：直接走附件菜单 → 相机（和相机键同一个流程）
+          var at = document.querySelector('#main footer [data-wtm-role="attach"] button, #main footer [data-wtm-role="attach"] [role="button"]');
+          if (!at) { camToast('找不到相机键'); return; }
+          document.documentElement.classList.add('wtm-campending');
+          at.click();
+          var tries = 0;
+          var iv = setInterval(function () {
+            tries++;
+            var items = document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]');
+            for (var m = 0; m < items.length; m++) {
+              var tx = (items[m].textContent || '').trim();
+              if (tx.indexOf('相机') >= 0 || /camera/i.test(tx)) {
+                clearInterval(iv);
+                items[m].click();
+                setTimeout(function () { document.documentElement.classList.remove('wtm-campending'); }, 450);
+                return;
               }
-              if (Date.now() - t1 > 1500) clearInterval(iv);
-            }, 200);
-          }).catch(function () {
-            if (tries < 3) setTimeout(attempt, 350);
-          });
-        }
-        attempt();
+            }
+            if (tries > 40) { clearInterval(iv); document.documentElement.classList.remove('wtm-campending'); }
+          }, 30);
+        }, 450);
+        setTimeout(function () {
+          try {
+            var vv = camPickVideo();
+            var tt = vv && vv.srcObject ? vv.srcObject.getVideoTracks()[0] : null;
+            var st = (tt && tt.getSettings) ? tt.getSettings() : {};
+            var dl = document.querySelectorAll('video');
+            var onCam = !!document.querySelector('[data-wtm-cam]');
+            camToast('当前: ' + (st.facingMode || '未知') + (onCam ? '' : ' (相机没打开)'));
+          } catch (x) {}
+        }, 3400);
       });
       document.body.appendChild(btn);
     }

@@ -577,6 +577,13 @@ html.wtm #wtm-cam-modes {
 }
 html.wtm #wtm-cam-modes span { padding: 9px 18px !important; border-radius: 22px !important; }
 html.wtm #wtm-cam-modes span.on { background: #2f2f2f !important; }
+/* 相机界面短提示（翻转结果/当前朝向） */
+html.wtm #wtm-cam-toast, #wtm-cam-toast {
+  position: fixed; left: 50%; bottom: 176px; transform: translateX(-50%);
+  max-width: 82vw; padding: 8px 14px; border-radius: 16px;
+  background: rgba(0, 0, 0, .74); color: #ffffff; font-size: 14px; line-height: 1.3;
+  z-index: 1700; display: none; text-align: center; pointer-events: none;
+}
 /* 相机键/相册键要借道 WA 的附件菜单才能进相机：这期间附件卡片别闪出来 */
 html.wtm.wtm-campending [data-wtm-attach-card],
 html.wtm.wtm-campending [data-wtm-attach-list] { visibility: hidden !important; opacity: 0 !important; }
