@@ -710,6 +710,23 @@
     }
   }
 
+
+  // WA 弹层外层容器会留一个 transform（实测 confirm-popup 动画结束后是 matrix(1,0,0,1,0,0)）。
+  // transform 祖先给 position:fixed 创建包含块 → 钉住的 chat-modal 变成相对它定位，
+  // 第二次打开面板时盒子回到 [-4,25,412,628]（用户反馈「第一次行，第二次不行」）。
+  // 所以每次钳住后都清掉祖先链上的 transform/filter/perspective/will-change。
+  function clearTrapAncestors(e) {
+    var p = e.parentElement, k = 0;
+    while (p && k++ < 8) {
+      var cs = getComputedStyle(p);
+      if (cs.transform !== 'none' || cs.filter !== 'none' || cs.perspective !== 'none' ||
+          (cs.willChange || '').indexOf('transform') >= 0 || cs.contain === 'paint' || cs.contain === 'layout') {
+        p.classList.add('wtm-nt');
+      }
+      p = p.parentElement;
+    }
+  }
+
   function clampOverlays(force) {
     var now = Date.now();
     if (!force && now - clampAt < 200) return;
@@ -755,6 +772,7 @@
         e.classList.add('wtm-fs');
         e.setAttribute('data-wtm-clamp', '1');
       }
+      clearTrapAncestors(e);
       // 钉住之后，WA 早先按宽容器算好的内层宽度（popup-contents 436、虚拟列表条目 430）
       // 不会自己重算，仍会溢出 → 子层一并收进来
       shrinkTree(e, vw);

@@ -511,3 +511,7 @@ html.wtm .wtm-fs [data-testid="chat-modal"] input { max-width: 100%; }
    但绿色发送箭头就在那条输入条里，盖掉就没法发 → 在面板右上角放自己的发送键
    （原版手机 WhatsApp 同样是右上角 ✓）。 */
 html.wtm .wtm-fs[data-testid="chat-modal"] { bottom: 0 !important; height: auto !important; }
+
+/* v0.5.24：钉住浮层的祖先若带 transform（WA 动画残留 matrix(1,0,0,1,0,0)）会变成
+   position:fixed 的包含块 → 面板第二次打开时不再相对视口定位（用户反馈「第一次行第二次不行」）。 */
+html.wtm .wtm-nt { transform: none !important; filter: none !important; perspective: none !important; will-change: auto !important; }
