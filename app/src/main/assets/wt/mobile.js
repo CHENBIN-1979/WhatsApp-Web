@@ -741,7 +741,13 @@
         // **偏心不居中**（实测 drawer-left 在 412 视口里占 64..401，左右各留白），
         // 所以左右留白合计超过 24px 也要钉成整屏。
         var gap = Math.max(r.left, 0) + Math.max(vw - r.right, 0);
-        if (r.width <= vw + 1 && gap <= 24) continue;
+        // 「发送联系人」面板（chat-modal）在用户真机上本来就占满屏宽（403 正好等于视口），
+        // 于是「溢出/留白」这条判据不成立 → 从来轮不到钉 → 它就按 WA 自己的排版挂在
+        // 聊天标题栏下面（用户截图：上方露出返回箭头+联系人名，下方露出输入条）。
+        // 用户要求「将附图状态也改成全屏」→ chat-modal 一律整屏
+        // （CSS 里已给它留出底部输入条：html.wtm .wtm-fs[data-testid="chat-modal"]）。
+        var alwaysFull = e.getAttribute('data-testid') === 'chat-modal';
+        if (!alwaysFull && r.width <= vw + 1 && gap <= 24) continue;
         // 再加一道命中测试：该点必须真的画的是它自己（不是别的已钉浮层）。
         // 只按可见比例判会翻车：联系人面板钉成全屏后，空的 drawer-middle 也跟着被排到
         // x=0 变成 100% 可见，钉上去就是一张盖住联系人列表的白板（实测全白）。
