@@ -607,9 +607,13 @@
   var ATTACH_ORDER = ['photo', 'camera', 'contact', 'doc', 'audio'];
 
   var _attachAt = 0;
-  function styleAttachMenu() {
+  function styleAttachMenu(force) {
     var nowA = Date.now();
-    if (nowA - _attachAt < 300) return;   // 观察器很密，节流（重排本身会产生 childList 变更）
+    // 观察器很密，节流（重排本身会产生 childList 变更）。
+    // 但**首次出现**必须当帧就跑：节流会让菜单先以 WA 原样出现 ~190ms
+    // （实测 t=290 出现 8 个 menuitem、t=483 才打上 data-wtm-attach-*），
+    // 这就是用户看到的「点回形针时原卡片闪一下」。
+    if (!force && nowA - _attachAt < 300) return;
     _attachAt = nowA;
     var items = document.querySelectorAll('[role="menuitem"]');
     if (items.length < 3) return;
@@ -692,7 +696,10 @@
       var r = e.getBoundingClientRect();
       if (r.width < vw * 0.55 || r.height < vh * 0.4) continue;
       var gap = Math.max(r.left, 0) + Math.max(vw - r.right, 0);
-      if (r.right <= vw + 4 && gap <= 24) continue;
+      // 和 clampOverlays 里那支一样的例外：chat-modal 在用户手机上是满宽的（403），
+      // 溢出/留白判据不成立 → 这里会跳过它 → 只能等 200ms 节流才钉 → 用户看到的那一下闪烁
+      // （实测模拟器 412 下它是 436 宽所以不闪，真机才闪）。
+      if (e.getAttribute('data-testid') !== 'chat-modal' && r.right <= vw + 4 && gap <= 24) continue;
       var cs = getComputedStyle(e);
       if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) < 0.01) continue;
       if (!((e.innerText || '').trim() || e.querySelector('button, input, img'))) continue;
@@ -704,6 +711,7 @@
           !(e.parentElement && e.parentElement.closest('.wtm-fs[data-wtm-clamp]'))) {
         e.classList.add('wtm-fs');
         e.setAttribute('data-wtm-clamp', '1');
+        clearTrapAncestors(e);
         shrinkTree(e, vw);
       }
       return;
@@ -1026,7 +1034,11 @@
       try { fitMedia(); } catch (x) {}
       try { enhanceCamera(); } catch (x) {}
       try { styleRecorder(); } catch (x) {}
-      try { styleAttachMenu(); } catch (x) {}
+      try {
+        // 附件菜单首次出现：当场强制重排，别等 300ms 节流（否则先闪一下原样卡片）
+        if (!document.querySelector('[data-wtm-attach-list="1"]') && document.querySelectorAll('[role="menuitem"]').length >= 3) styleAttachMenu(true);
+        else styleAttachMenu();
+      } catch (x) {}
       // 轻量当帧钳：确认页/联系人面板这类容器常常"早就在 DOM 里、只换内容"
       // （confirm-popup 点发送前就存在），按"新增大节点"判出来不到 → 只能等节流，
       // 用户就看到那 3 帧偏心闪烁。这里逐 mutation 查已知浮层容器（≤6 次几何读，很便宜），
