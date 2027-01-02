@@ -679,11 +679,40 @@
   // 其祖先 confirm-popup 里还有一层 748px 宽的容器；选完联系人点发送后的 drawer-middle 用
   // transform 排到侧栏右边（实测 x=401，几乎整个在屏外）。这里只在「真的溢出视口」时把它钉到视口，
   // 不溢出的小对话框（如「要放弃所做选择吗？」）完全不动。
-  var clampAt = 0, clampCount = 0, shrinkTick = false;
+  var clampAt = 0, clampCount = 0, shrinkTick = false, urgentClampTimer = null;
   window.__clamp = function () { clampOverlays(); return document.querySelectorAll('.wtm-fs[data-wtm-clamp]').length; };
-  function clampOverlays() {
+
+  // 逐 mutation 的廉价探针：只看已知浮层容器，命中「大块且被右缘裁」就立刻强制钳一次。
+  function kickPods() {
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var list = document.querySelectorAll('[data-testid="confirm-popup"], [data-testid="chat-modal"], [data-testid="drawer-fullscreen"], [data-testid="drawer-middle"], [data-testid="drawer-right"]');
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      if (e.classList.contains('wtm-fs')) continue;
+      var r = e.getBoundingClientRect();
+      if (r.width < vw * 0.55 || r.height < vh * 0.4) continue;
+      var gap = Math.max(r.left, 0) + Math.max(vw - r.right, 0);
+      if (r.right <= vw + 4 && gap <= 24) continue;
+      var cs = getComputedStyle(e);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) < 0.01) continue;
+      if (!((e.innerText || '').trim() || e.querySelector('button, input, img'))) continue;
+      clampOverlays(true);
+      // 常规钳的命中测试在淡入动画期间会失败（WA 动画时给浮层 pointer-events:none，
+      // elementFromPoint 命中不到它自己）→ 只能等动画结束，实测那 110ms 的偏心卡片就是它。
+      // 轻探这边已经验过 大块+被右缘裁+有内容+可见，直接钉。
+      if (!e.classList.contains('wtm-fs') && !e.querySelector('.wtm-fs[data-wtm-clamp]') &&
+          !(e.parentElement && e.parentElement.closest('.wtm-fs[data-wtm-clamp]'))) {
+        e.classList.add('wtm-fs');
+        e.setAttribute('data-wtm-clamp', '1');
+        shrinkTree(e, vw);
+      }
+      return;
+    }
+  }
+
+  function clampOverlays(force) {
     var now = Date.now();
-    if (now - clampAt < 200) return;
+    if (!force && now - clampAt < 200) return;
     clampAt = now;
     shrinkTick = (++clampCount % 5 === 0);
     var vw = window.innerWidth;
@@ -724,7 +753,7 @@
       // 不会自己重算，仍会溢出 → 子层一并收进来
       shrinkTree(e, vw);
     }
-    genericClamp(vw);
+    genericClamp(vw, force);
     unpinStale(vw);
 
     // 悬浮「译」默认贴在输入条右下，正好压在「发送联系人」面板的绿色发送箭头上
@@ -782,7 +811,7 @@
   // 就是这么漏掉这个面板的），所以改成按几何判：
   //   有层级(z-index 非 auto ≥100) + 尺寸够大 + 有内容 + 被右边缘裁掉或左右留白过大
   //   + 落在视口内比例 ≥50% + 该位置画的确实是它自己 → 钉成整屏。
-  function genericClamp(vw) {
+  function genericClamp(vw, force) {
     var vh = window.innerHeight;
     var all = document.querySelectorAll('#app div, #app span');
     for (var i = 0; i < all.length; i++) {
@@ -808,7 +837,9 @@
         }
       }
       if (!inLayer) continue;
-      if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) < 0.5) continue;
+      // 强制路径（新挂载当帧）放宽 opacity：WA 的确认页是淡入的，挂载瞬间 opacity 还是 0，
+      // 用 0.5 门槛会把它整个跳过 → 只能等 120ms 后的那次兜底钳，用户就看到闪一下。
+      if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) < (force ? 0.01 : 0.5)) continue;
       // 应用外壳不钉。实测被误钉的是 WA 主面板 `.two`（它自己 min-width:748，在窄视口里
       // 天然"溢出"，祖先 wa-web-main-screen 又带 z-index:100 → 一路判据全过）。
       // 只排 `.two` 这一层：发送确认页那种容器不是 .two，仍然能被钉。
@@ -944,7 +975,26 @@
   }
 
   try {
-    new MutationObserver(function () {
+    new MutationObserver(function (muts) {
+      // 新挂载的大块浮层（发送确认页 / 联系人面板 / 抽屉）必须**当帧就钳**：
+      // 之前只有 200ms 节流 + 600ms 兜底 poll，用户实测「点发送后先闪一小段偏心卡片
+      // 再变全屏」（帧采样证实前 12 帧 ≈700ms 都是 x=124 w=500 的偏心卡）。
+      // 只在大块节点时才松开节流，避免常驻聊天区更新触发全扫。
+      // 注意**不能**排除 #main：实测这个确认页就挂在 #main 里面，排掉它当帧钳就永远轮不到，
+      // 又会退回 200ms 节流 → 用户看到的那 200ms 偏心闪烁。
+      var urgent = false;
+      try {
+        var vw0 = window.innerWidth, vh0 = window.innerHeight;
+        for (var mi = 0; mi < muts.length && !urgent; mi++) {
+          var ad = muts[mi].addedNodes;
+          for (var ai = 0; ai < ad.length; ai++) {
+            var an = ad[ai];
+            if (!an || an.nodeType !== 1 || !an.getBoundingClientRect) continue;
+            var ar = an.getBoundingClientRect();
+            if (ar.width >= vw0 * 0.5 && ar.height >= vh0 * 0.3) { urgent = true; break; }
+          }
+        }
+      } catch (x) {}
       syncLock();
       try { enhanceChrome(); } catch (x) {}
       try { enhanceMenu(); } catch (x) {}
@@ -953,7 +1003,19 @@
       try { enhanceCamera(); } catch (x) {}
       try { styleRecorder(); } catch (x) {}
       try { styleAttachMenu(); } catch (x) {}
-      try { clampOverlays(); } catch (x) {}
+      // 轻量当帧钳：确认页/联系人面板这类容器常常"早就在 DOM 里、只换内容"
+      // （confirm-popup 点发送前就存在），按"新增大节点"判出来不到 → 只能等节流，
+      // 用户就看到那 3 帧偏心闪烁。这里逐 mutation 查已知浮层容器（≤6 次几何读，很便宜），
+      // 命中即走一次强制全钳。
+      try { kickPods(); } catch (x) {}
+      try { clampOverlays(urgent); } catch (x) {}
+      if (urgent) {
+        // 挂载当帧钳一次可能还不够：WA 的内联宽度/布局常在下一两帧才落。
+        // 补一次下一帧 + 一次 120ms 后的强制钳（都走 force，不吃 200ms 节流）。
+        try { requestAnimationFrame(function () { try { clampOverlays(true); } catch (x) {} }); } catch (x) {}
+        clearTimeout(urgentClampTimer);
+        urgentClampTimer = setTimeout(function () { try { clampOverlays(true); } catch (x) {} }, 120);
+      }
       try { styleComposer(); } catch (x) {}
     })
       .observe(document.documentElement, { childList: true, subtree: true });
