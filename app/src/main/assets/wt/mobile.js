@@ -90,7 +90,7 @@
       try { fitMedia(); } catch (x) {}
       // 相机：轮询也补一次（enhanceCamera 原先只在 MutationObserver 里调，第二次打开时
       // 弹窗稳定后再没有 mutation → 快门标记/按钮补不上去）
-      try { enhanceCamera(); } catch (x) {}
+      try { enhanceCamera(); fixMediaEditor(); } catch (x) {}
       try { clampOverlays(); } catch (x) {}
       last.main = mainNow;
     } catch (e) { /* 页面切换瞬间选择器可能落空 */ }
@@ -615,15 +615,31 @@
 
   function camStartRec() {
     var v = camPickVideo();
-    if (!v || !v.srcObject) return;
-    if (!window.VideoEncoder || !window.Mp4Muxer) { camlog('no webcodecs/muxer'); return; }
+    if (!v || !v.srcObject) { camlog('rec: no video'); camToast('没拿到相机画面，请重开相机'); return; }
+    if (!window.VideoEncoder || !window.Mp4Muxer) { camlog('no webcodecs/muxer'); camToast('这台设备不支持录制视频'); return; }
+    camToast('准备录像…');
     camProbeCodec().then(function (cand) {
-      if (!cand) { camlog('no codec'); return; }
+      if (!cand) { camlog('no codec'); camToast('这台设备不支持录制视频'); return; }
       camlog('codec ' + cand.c);
       camBeginRec(v, cand);
     });
   }
 
+  /* 录制计时（原版那颗红色 00:02 药丸）：用户实测「录像没有效果且没有录制时间」，
+     既没有可见反馈也没有秒数，失败时还静默 → 一律给提示 */
+  function camTimerShow() {
+    var e = document.getElementById('wtm-cam-timer');
+    if (!e) { e = document.createElement('div'); e.id = 'wtm-cam-timer'; document.body.appendChild(e); }
+    e.textContent = '0:00'; e.style.display = 'block';
+  }
+  function camTimerHide() { var e = document.getElementById('wtm-cam-timer'); if (e) e.style.display = 'none'; }
+  function camTimerTick() {
+    var e = document.getElementById('wtm-cam-timer');
+    if (!e || e.style.display === 'none' || !_wtmMp4) return;
+    var sec = Math.floor((performance.now() - _wtmMp4.t0) / 1000);
+    var txt = Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2);
+    if (e.textContent !== txt) e.textContent = txt;
+  }
   function camBeginRec(v, cand) {
     try {
       var st = v.srcObject.getVideoTracks()[0];
@@ -649,12 +665,13 @@
           var ts = Math.round((performance.now() - M.t0) * 1000);
           var fr = new VideoFrame(cv, { timestamp: ts });
           enc.encode(fr, { keyFrame: (M.n % 24) === 0 });
-          fr.close(); M.n++;
+          fr.close(); M.n++; camTimerTick();
         } catch (e) {}
       }, 42);
       _wtmMp4 = M;
       document.documentElement.classList.add('wtm-cam-rec');
-    } catch (e) { camlog('start err ' + (e && e.message)); document.documentElement.classList.remove('wtm-cam-rec'); }
+      camTimerShow();
+    } catch (e) { camlog('start err ' + (e && e.message)); document.documentElement.classList.remove('wtm-cam-rec'); camTimerHide(); camToast('录像启动失败：' + (e && e.message)); }
   }
 
   function camStopRec() {
@@ -662,8 +679,10 @@
     if (!M) return;
     _wtmMp4 = null;
     clearInterval(M.timer);
+    camTimerHide();
     document.documentElement.classList.remove('wtm-cam-rec');
-    if (M.n < 3) { camlog('too few frames ' + M.n); return; }
+    if (M.n < 3) { camlog('too few frames ' + M.n); camToast('没录到画面，请再试一次'); return; }
+    camToast('正在发送视频…');
     try {
       M.enc.flush().then(function () {
         try {
@@ -753,6 +772,70 @@
     }, true);
   } catch (x) {}
 
+  /* 拍照后的媒体编辑页：WA Web 按桌面排，手机上坏三处（v0.5.32 实测）
+     1) 根容器纯白底 → 图片四周一大片白（原版是深色全屏）
+     2) 它自己的「关闭」在 display:none 的 header 里（实测 0x0）→ 关不掉
+     3) 顶部工具栏横排到 x=459 > 视口 403 → 右端图标看不见
+     做法：给根容器打 wtm-mediaedit（CSS 改深色）+ 注入一颗能用的 ✕ + 工具栏标成可横向滑。 */
+  function fixMediaEditor() {
+    var ec = document.querySelector('[data-testid="media-editor-canvas"]');
+    var mc = document.getElementById('wtm-media-close');
+    if (!ec) {
+      if (mc) mc.remove();
+      if (document.documentElement.classList.contains('wtm-mediaopen')) document.documentElement.classList.remove('wtm-mediaopen');
+      return;
+    }
+    var root = ec, hops = 0;
+    while (hops++ < 8 && root.parentElement) {
+      root = root.parentElement;
+      var rr = root.getBoundingClientRect();
+      if (rr.width >= window.innerWidth * 0.9 && rr.height >= window.innerHeight * 0.9) break;
+    }
+    // 上面那层往往只到「编辑区」，白底其实在更外层的容器里（实测白层 0,0 403x832 是根的祖先）。
+    // 再往上取最后一个仍像编辑容器的祖先：宽 >=90% 视口、高 >=60% 视口、且不含聊天列表 #pane-side。
+    var top = root, pa = root.parentElement, hop2 = 0;
+    while (pa && pa !== document.body && hop2++ < 10) {
+      var pr = pa.getBoundingClientRect();
+      if (pr.width >= window.innerWidth * 0.9 && pr.height >= window.innerHeight * 0.6 &&
+          !(pa.querySelector && pa.querySelector('#pane-side'))) { top = pa; pa = pa.parentElement; }
+      else break;
+    }
+    root = top;
+    if (!root || !root.classList) root = document.body;
+    if (!root.classList.contains('wtm-mediaedit')) root.classList.add('wtm-mediaedit');
+    // 编辑页容器实测只有 402 宽且从 x=1 起（视口 403），右边露一条页面底色 → 打开期间把 body 压成深色
+    if (!document.documentElement.classList.contains('wtm-mediaopen')) document.documentElement.classList.add('wtm-mediaopen');
+    // 只染根容器没用：WA 在里面还铺了一层纯白 DIV（实测 0,108 403x724 bg=rgb(255,255,255)）
+    // → 子树里所有近白色块一起标记，由 CSS 统一改深色（原版编辑页是深色全屏）
+    var kids = root.querySelectorAll('div, section, header, footer');
+    for (var w = 0; w < kids.length && w < 500; w++) {
+      var el = kids[w], rr = el.getBoundingClientRect();
+      if (rr.width < 40 || rr.height < 18) continue;
+      if (getComputedStyle(el).backgroundColor === 'rgb(255, 255, 255)' && !el.hasAttribute('data-wtm-mdark')) el.setAttribute('data-wtm-mdark', '1');
+    }
+    // WA 自己有可见的「关闭」时不重复注入
+    var vis = false, clos = document.querySelectorAll('button[aria-label="关闭"]');
+    for (var i = 0; i < clos.length; i++) { if (clos[i].getBoundingClientRect().width > 0) { vis = true; break; } }
+    if (vis) { if (mc) mc.remove(); }
+    else if (!mc) {
+      var btn = document.createElement('button');
+      btn.id = 'wtm-media-close'; btn.type = 'button'; btn.textContent = '✕';
+      btn.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var c2 = document.querySelectorAll('button[aria-label="关闭"]');
+        if (c2.length) { c2[c2.length - 1].click(); return; }
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+      });
+      root.appendChild(btn);
+    }
+    var crop = null, bs = document.querySelectorAll('button[aria-label]');
+    for (var j = 0; j < bs.length; j++) {
+      var lb = bs[j].getAttribute('aria-label') || '';
+      if (lb.indexOf('裁切') >= 0 || lb.indexOf('筛选') >= 0) { crop = bs[j]; break; }
+    }
+    if (crop && crop.parentElement && !crop.parentElement.hasAttribute('data-wtm-mtool')) crop.parentElement.setAttribute('data-wtm-mtool', '1');
+  }
+
   function enhanceCamera() {
     // 找可见的相机预览 <video>（WA 的拍照界面）
     var vid = null, vids = document.querySelectorAll('video');
@@ -789,6 +872,18 @@
         _wtmCamAnc = null;
       }
       for (var z = 0; z < OURS.length; z++) { var o = document.getElementById(OURS[z]); if (o) o.remove(); }
+      // 拍完照 WA 把预览换成媒体编辑页，但它那条底部控件栏（实测 0,621 403x210）不会跟着消失，
+      // 正好压在编辑页的「添加配文」+ 发送键上 → 用户点发送没反应（v0.5.32 实测根因）。
+      // 同时摘掉 data-wtm-cam：否则我们给相机写的 100vw 黑底/层级规则还挂在这层容器上。
+      var stale = document.querySelectorAll('[data-wtm-cam-bar]');
+      for (var si = 0; si < stale.length; si++) stale[si].setAttribute('data-wtm-cam-stale', '1');
+      var cams = document.querySelectorAll('[data-wtm-cam]');
+      for (var ci = 0; ci < cams.length; ci++) {
+        var vs = cams[ci].querySelectorAll('video'), live = false;
+        for (var vi = 0; vi < vs.length; vi++) { var vr = vs[vi].getBoundingClientRect(); if (vr.width > 120 && vr.height > 120) { live = true; break; } }
+        if (!live) cams[ci].removeAttribute('data-wtm-cam');
+      }
+      camTimerHide();
       return;
     }
     // 相机弹窗 = 从 video 往上第一个含标题(h1..h6)的祖先（实测 = 那个 absolute 的「拍照」弹窗）
@@ -805,6 +900,9 @@
       var ua = dlg.parentElement, ha = 0;
       while (ua && ha++ < 8) { _wtmCamAnc.push(ua); ua = ua.parentElement; }
       if (dlg.getAttribute('data-wtm-cam') !== '1') dlg.setAttribute('data-wtm-cam', '1');
+      // 重开相机时 WA 会复用同一批 DOM，上一轮标的「残留条」要恢复显示
+      var rev = dlg.querySelectorAll('[data-wtm-cam-stale]');
+      for (var ri = 0; ri < rev.length; ri++) rev[ri].removeAttribute('data-wtm-cam-stale');
       // 祖先若带 transform（WA 容器动画残留 → 营地包含块），fixed 的取景/按钮就会相对它定位：
       // 实测 video 盒子跑到 [-14,1,412,683]（右边一条黑边）。同一个坑，清掉。
       try { clearTrapAncestors(dlg); } catch (x) {}
@@ -1531,7 +1629,7 @@
       try { enhanceMenu(); } catch (x) {}
       try { ensureCommunityMenuBtn(); } catch (x) {}
       try { fitMedia(); } catch (x) {}
-      try { enhanceCamera(); } catch (x) {}
+      try { enhanceCamera(); fixMediaEditor(); } catch (x) {}
       try { styleRecorder(); } catch (x) {}
       try {
         // 附件菜单首次出现：当场强制重排，别等 300ms 节流（否则先闪一下原样卡片）

@@ -599,3 +599,44 @@ html.wtm.wtm-cam-rec [data-wtm-cam] [data-wtm-cam-shutter] {
   width: 58px !important; height: 58px !important; min-width: 58px !important; min-height: 58px !important;
   bottom: 114px !important;
 }
+
+/* ===== v0.5.32 拍完照残留的相机控件条 / 编辑页深色化 / 录像计时 ===== */
+/* 相机结束后 WA 那条底部控件栏不会消失（实测 0,621 403x210），整块压在编辑页的
+   「添加配文」+ 发送键上 → 用户点发送没反应。enhanceCamera 判到无画面时打 stale 标记。 */
+html.wtm [data-wtm-cam-stale] { display: none !important; }
+
+/* 录制计时药丸（原版那颗红色 00:02）：之前录像没有任何可见反馈 */
+#wtm-cam-timer {
+  position: fixed; top: 52px; left: 50%; transform: translateX(-50%);
+  z-index: 1670; display: none; padding: 7px 15px; border-radius: 16px;
+  background: #e5533d; color: #ffffff; font: 600 15px/1 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: .5px; box-shadow: 0 2px 10px rgba(0, 0, 0, .45); pointer-events: none;
+}
+
+/* 拍照后的媒体编辑页：WA 根容器是纯白底（实测 rgb(255,255,255)），图片四周一大片白，
+   原版是深色全屏 */
+html.wtm .wtm-mediaedit { background: #111b21 !important; }
+html.wtm .wtm-mediaedit [contenteditable="true"],
+html.wtm .wtm-mediaedit input { color: #e9edef !important; }
+/* 工具栏按桌面横排（实测排到 x=459 > 视口 403）→ 右端图标看不见，改成可横向滑 */
+html.wtm [data-wtm-mtool] {
+  overflow-x: auto !important; flex-wrap: nowrap !important;
+  -webkit-overflow-scrolling: touch; scrollbar-width: none;
+}
+html.wtm [data-wtm-mtool]::-webkit-scrollbar { display: none; }
+/* WA 自己的「关闭」在 display:none 的 header 里（实测 0x0）→ 用我们注入的这颗 */
+#wtm-media-close {
+  position: fixed; top: 10px; right: 12px; z-index: 1680;
+  width: 40px; height: 40px; border: 0; border-radius: 50%;
+  background: rgba(0, 0, 0, .5); color: #ffffff; font-size: 19px; line-height: 40px;
+  text-align: center; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+/* 编辑页内部的纯白子层（只染根容器盖不住）+ 深色后把图标/文字提亮 */
+html.wtm [data-wtm-mdark] { background: #111b21 !important; }
+html.wtm .wtm-mediaedit svg { color: #d1d7db !important; }
+html.wtm .wtm-mediaedit button, html.wtm .wtm-mediaedit [role="button"] { color: #d1d7db !important; }
+/* 深色化后编辑页里的文字（标题「拍照」、「重拍」、配文占位符）还是 WA 的深灰 → 提亮 */
+html.wtm .wtm-mediaedit span, html.wtm .wtm-mediaedit h1, html.wtm .wtm-mediaedit h2,
+html.wtm .wtm-mediaedit h3, html.wtm .wtm-mediaedit h4, html.wtm .wtm-mediaedit label { color: #e9edef !important; }
+/* 编辑页打开期间整页底色压深色（容器 402 宽从 x=1 起，右缘会露一条米白） */
+html.wtm.wtm-mediaopen body, html.wtm.wtm-mediaopen #app { background: #111b21 !important; }
