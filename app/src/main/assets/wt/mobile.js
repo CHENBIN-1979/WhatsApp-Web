@@ -932,7 +932,7 @@
         e.preventDefault(); e.stopPropagation();
         var m = t.getAttribute('data-mode');
         _wtmCamMode = (m === 'photo') ? 'photo' : 'video';
-        if (_wtmCamMode === 'photo' && _wtmVidRec && _wtmVidRec.state !== 'inactive') camStopRec();
+        if (_wtmCamMode === 'photo' && _wtmMp4) camStopRec();
         for (var ii = 0; ii < mdEl.children.length; ii++) mdEl.children[ii].classList.toggle('on', mdEl.children[ii] === t);
       });
     }
