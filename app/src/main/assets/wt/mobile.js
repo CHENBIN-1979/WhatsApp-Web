@@ -679,12 +679,13 @@
   // 其祖先 confirm-popup 里还有一层 748px 宽的容器；选完联系人点发送后的 drawer-middle 用
   // transform 排到侧栏右边（实测 x=401，几乎整个在屏外）。这里只在「真的溢出视口」时把它钉到视口，
   // 不溢出的小对话框（如「要放弃所做选择吗？」）完全不动。
-  var clampAt = 0;
+  var clampAt = 0, clampCount = 0, shrinkTick = false;
   window.__clamp = function () { clampOverlays(); return document.querySelectorAll('.wtm-fs[data-wtm-clamp]').length; };
   function clampOverlays() {
     var now = Date.now();
     if (now - clampAt < 200) return;
     clampAt = now;
+    shrinkTick = (++clampCount % 5 === 0);
     var vw = window.innerWidth;
     var nodes = document.querySelectorAll('[data-testid="drawer-left"], [data-testid="drawer-middle"], [data-testid="drawer-fullscreen"], [data-testid="chat-modal"]');
     for (var i = 0; i < nodes.length; i++) {
@@ -715,23 +716,64 @@
         // 再加一道命中测试：该点必须真的画的是它自己（不是别的已钉浮层）。
         // 只按可见比例判会翻车：联系人面板钉成全屏后，空的 drawer-middle 也跟着被排到
         // x=0 变成 100% 可见，钉上去就是一张盖住联系人列表的白板（实测全白）。
-        var vh = window.innerHeight;
-        var cx = Math.min(Math.max(r.left + 6, 6), vw - 6);
-        var cy = Math.min(Math.max(r.top + r.height / 2, 6), vh - 6);
-        var hit = document.elementFromPoint(cx, cy);
-        if (!hit || !(hit === e || e.contains(hit))) continue;
+        if (!hitsSelf(e, r, vw, window.innerHeight)) continue;
         e.classList.add('wtm-fs');
         e.setAttribute('data-wtm-clamp', '1');
       }
       // 钉住之后，WA 早先按宽容器算好的内层宽度（popup-contents 436、虚拟列表条目 430）
-      // 不会自己重算，仍会溢出 → 子层一律收进 100%
-      var kids = e.querySelectorAll('*');
-      for (var k = 0; k < kids.length; k++) {
-        var kr = kids[k].getBoundingClientRect();
-        if (kr.width > vw + 1) kids[k].style.setProperty('width', '100%', 'important');
-      }
+      // 不会自己重算，仍会溢出 → 子层一并收进来
+      shrinkTree(e, vw);
     }
     genericClamp(vw);
+    unpinStale(vw);
+
+    // 悬浮「译」默认贴在输入条右下，正好压在「发送联系人」面板的绿色发送箭头上
+    // （实测两者矩形重叠，点箭头实际点中「译」→ 用户以为按钮没反应）。
+    // 面板开着就把它藏起来，关掉自动回来；用户拖过的位置不动。
+    var fab = document.querySelector('.wtrans-compose-btn');
+    if (fab) {
+      var wantHide = !!document.querySelector('[data-testid="chat-modal"]');
+      if (wantHide !== (fab.style.display === 'none')) fab.style.display = wantHide ? 'none' : '';
+    }
+  }
+
+  // 撤销钉住。只看 rect/display 不够：WA 关掉面板后元素常常还停在原位，
+  // 于是一张 100vw 的米色板会一直盖着界面（实测 403 视口下就留下过一个这种残留）。
+  // 所以再加「还画得着吗」这一路：连续 10 拍（≈2s）命中不到自己、且此刻没有别的
+  // 已钉浮层正当红（有就是被合法地压在下面，不算失效），就摘掉。
+  function unpinStale(vw) {
+    var pinned = document.querySelectorAll('.wtm-fs[data-wtm-clamp]');
+    var vh = window.innerHeight, anyHit = false, i;
+    for (i = 0; i < pinned.length; i++) {
+      if (hitsSelf(pinned[i], pinned[i].getBoundingClientRect(), vw, vh)) { pinned[i].setAttribute('data-wtm-miss', '0'); anyHit = true; }
+    }
+    for (i = 0; i < pinned.length; i++) {
+      var pe = pinned[i], pr = pe.getBoundingClientRect(), pcs = getComputedStyle(pe);
+      var gone = !document.contains(pe) || pcs.display === 'none' || pcs.visibility === 'hidden' ||
+        parseFloat(pcs.opacity) < 0.05 || pr.width < 2 || pr.height < 2;
+      var miss = hitsSelf(pe, pr, vw, vh) ? 0 : ((+pe.getAttribute('data-wtm-miss') || 0) + 1);
+      pe.setAttribute('data-wtm-miss', String(miss));
+      if (gone || (miss >= 10 && !anyHit)) {
+        pe.classList.remove('wtm-fs'); pe.removeAttribute('data-wtm-clamp'); pe.removeAttribute('data-wtm-miss');
+      }
+    }
+  }
+
+  // 把钉住的浮层内部按旧宽度算死的层一并收窄。
+  // 实测教训：光改 width 不够 —— WA 给面板写了 min-width:748px，CSS 里 min-width 优先于
+  // 钉住浮层后收窄它内部：WA 的卡片常写 min-width:748px，而 CSS 里 min-width 优先于
+  // max-width，钉完元素仍是 748 宽（在 403 视口上照样偏出屏幕），所以 min-width 必须清零。
+  function shrinkTree(root, vw) {
+    // 只清 min-width。教训：曾经顺手把"被右缘裁的子层"的 left/transform 也归零，
+    // 结果联系人面板变整块白板 —— WA 的联系人列表是虚拟滚动，行靠 transform 定位，
+    // transform 一清行就甩出可视区。min-width 才是真正卡住 100vw 的那一项
+    //（CSS 里 min-width 优先于 max-width），别的都别碰。
+    var kids = root.querySelectorAll('*');
+    for (var k = 0; k < kids.length; k++) {
+      var node = kids[k];
+      var mw = parseFloat(getComputedStyle(node).minWidth) || 0;
+      if (mw > vw) node.style.setProperty('min-width', '0', 'important');
+    }
   }
 
   // 通用浮层钳制。WA 的确认/选择类浮层（例：「要将 1 位联系人的信息发送到…」）用固定宽度
@@ -745,18 +787,37 @@
     var all = document.querySelectorAll('#app div, #app span');
     for (var i = 0; i < all.length; i++) {
       var e = all[i];
-      if (e.classList.contains('wtm-fs')) continue;
+      if (e.classList.contains('wtm-fs')) {
+        // 已钉层里**后来才挂载**的子层（面板打开后才渲染的卡片）不会再被收窄，
+        // 实测钉住后内层卡片仍是 436/748 宽 → 每隔几拍补一次 shrinkTree
+        if (shrinkTick) shrinkTree(e, vw);
+        continue;
+      }
       // 先用 offset* 粗筛（不触发 style 计算），把绝大多数普通节点排掉
       if (e.offsetWidth < vw * 0.55 || e.offsetHeight < vh * 0.4) continue;
       var cs = getComputedStyle(e);
-      // 只认「浮层」：fixed/absolute + 显式层级。消息气泡也带 z-index（尾巴/表情用），
-      // 实测把一个 msg-container 里的时间戳 DIV 钉成了全屏白板，所以再排除列表/消息流内部。
-      if (cs.position !== 'fixed' && cs.position !== 'absolute') continue;
-      if (cs.zIndex === 'auto' || +cs.zIndex < 100) continue;
+      // 「在浮层里」= 自己有层级，或祖先里有层级/固定定位。用户真机实测那种确认卡片
+      // 自己 z-index 是 auto（层级挂在 z=800 的外层容器上），只查自己会整个漏掉。
+      var z = cs.zIndex, inLayer = z !== 'auto' && +z >= 100;
+      if (!inLayer && cs.position !== 'static') {
+        var up = e.parentElement, hops = 0;
+        while (up && hops++ < 6) {
+          var ucs = getComputedStyle(up);
+          if (ucs.position === 'fixed' || (ucs.zIndex !== 'auto' && +ucs.zIndex >= 100)) { inLayer = true; break; }
+          up = up.parentElement;
+        }
+      }
+      if (!inLayer) continue;
       if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) < 0.5) continue;
-      if (e.id === 'app') continue;
+      // 应用外壳不钉。实测被误钉的是 WA 主面板 `.two`（它自己 min-width:748，在窄视口里
+      // 天然"溢出"，祖先 wa-web-main-screen 又带 z-index:100 → 一路判据全过）。
+      // 只排 `.two` 这一层：发送确认页那种容器不是 .two，仍然能被钉。
+      if (e.id === 'app' || e.classList.contains('two')) continue;
       if (e.closest('#pane-side, .conversation-panel-messages, [data-testid="conversation-panel-messages"]')) continue;
       if (e.parentElement && e.parentElement.closest('.wtm-fs[data-wtm-clamp]')) continue;
+      // 里面已经钉了更内层的，就别再钉容器：实测把外层 confirm-popup 一起钉上去，
+      // 结果联系人面板变成一整块白板（外层自己铺满 + shrinkTree 把内层压没了）。
+      if (e.querySelector('.wtm-fs[data-wtm-clamp]')) continue;
       var r = e.getBoundingClientRect();
       if (r.width < vw * 0.55 || r.height < vh * 0.4) continue;
       var inside = Math.min(r.right, vw) - Math.max(r.left, 0);
@@ -765,17 +826,29 @@
       if (inside / r.width < 0.15) continue;
       if (r.right <= vw + 4 && Math.max(r.left, 0) + Math.max(vw - r.right, 0) <= 24) continue;
       if (!(e.innerText || '').trim() && !e.querySelector('button, input, img, [role="menuitem"], [role="dialog"]')) continue;
-      var cx = Math.min(Math.max(r.left + 6, 6), vw - 6);
-      var cy = Math.min(Math.max(r.top + r.height / 2, 6), vh - 6);
-      var hit = document.elementFromPoint(cx, cy);
-      if (!hit || !(hit === e || e.contains(hit))) continue;
+      if (!hitsSelf(e, r, vw, vh)) continue;
       e.classList.add('wtm-fs');
       e.setAttribute('data-wtm-clamp', '1');
-      var gk = e.querySelectorAll('*');
-      for (var g = 0; g < gk.length; g++) {
-        if (gk[g].getBoundingClientRect().width > vw + 1) gk[g].style.setProperty('width', '100%', 'important');
-      }
+      shrinkTree(e, vw);
     }
+  }
+
+  // 命中测试要多点采样。教训：联系人面板左边缘被别的层盖住（x=-13 时只露 6px），
+  // 只取 left+6 一个点会命中"别人"，于是整个面板被判定为不是它自己 → 该钉的没钉
+  // （实测 403 视口下 chat-modal [-13,50,436,790] 漏钉）。改成在可见区里取 5 个点，
+  // 任一命中自己或后代即通过。
+  function hitsSelf(e, r, vw, vh) {
+    var l = Math.max(r.left, 0), rw = Math.min(r.right, vw) - l;
+    if (rw < 8) return false;
+    var pts = [[l + rw * 0.5, r.top + r.height * 0.5], [l + Math.min(24, rw * 0.2), r.top + r.height * 0.5],
+      [l + rw * 0.25, r.top + r.height * 0.25], [l + rw * 0.75, r.top + r.height * 0.75],
+      [l + rw * 0.5, r.top + Math.min(40, r.height * 0.1)]];
+    for (var i = 0; i < pts.length; i++) {
+      var x = Math.min(Math.max(pts[i][0], 2), vw - 2), y = Math.min(Math.max(pts[i][1], 2), vh - 2);
+      var hit = document.elementFromPoint(x, y);
+      if (hit && (hit === e || e.contains(hit))) return true;
+    }
+    return false;
   }
 
   // ---- 底部输入条对齐原版手机 WhatsApp（v0.5.5）----
