@@ -928,42 +928,57 @@
         // 摄像头立刻重开经常失败，而且 WA 组件会把 srcObject 重置回去 → 用户实测“翻转没反应”。
         // 改成：关掉 WA 的相机弹窗再重新打开 —— WA 会重新 getUM，wrapper 按新的 _wtmFacing
         // 注入 deviceId 精确选设备（走已经能进相机的同一条路）。
+        // v0.5.29：关→开之间会露出聊天界面（用户反馈闪现聊天框 + 有延迟）→ 盖一层黑幕
+        // （#wtm-cam-cover，z=1650 在相机 UI 之上、toast 之下），并且不再固定等 450ms，
+        // 而是 60ms 轮询等旧弹窗消失就立刻重开；新画面（video readyState>=2）出来才撤幕。
+        var cover = document.getElementById('wtm-cam-cover');
+        if (!cover) { cover = document.createElement('div'); cover.id = 'wtm-cam-cover'; document.body.appendChild(cover); }
+        cover.style.display = 'block';
         var hb = document.querySelector('[data-wtm-cam] header button') || document.querySelector('[data-wtm-cam] [role="button"]');
         if (hb) { try { hb.click(); } catch (x) {} } else camToast('找不到相机关闭键');
-        setTimeout(function () {
-          var cb = document.getElementById('wtm-cam-btn');
-          if (cb) { cb.click(); return; }
-          // 不在会话页 / 没注入相机键时：直接走附件菜单 → 相机（和相机键同一个流程）
-          var at = document.querySelector('#main footer [data-wtm-role="attach"] button, #main footer [data-wtm-role="attach"] [role="button"]');
-          if (!at) { camToast('找不到相机键'); return; }
-          document.documentElement.classList.add('wtm-campending');
-          at.click();
-          var tries = 0;
-          var iv = setInterval(function () {
-            tries++;
-            var items = document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]');
-            for (var m = 0; m < items.length; m++) {
-              var tx = (items[m].textContent || '').trim();
-              if (tx.indexOf('相机') >= 0 || /camera/i.test(tx)) {
-                clearInterval(iv);
-                items[m].click();
-                setTimeout(function () { document.documentElement.classList.remove('wtm-campending'); }, 450);
-                return;
+        var tStart = Date.now(), reopened = false;
+        var iv = setInterval(function () {
+          var dialogOpen = !!document.querySelector('[data-wtm-cam]');
+          if (!reopened) {
+            if (dialogOpen && Date.now() - tStart < 260) return;   // 刚点关闭键，给弹窗一点时间卸载
+            reopened = true;
+            var cb = document.getElementById('wtm-cam-btn');
+            if (cb) { cb.click(); return; }
+            // 不在会话页 / 没注入相机键时：直接走附件菜单 → 相机（和相机键同一个流程）
+            var at = document.querySelector('#main footer [data-wtm-role="attach"] button, #main footer [data-wtm-role="attach"] [role="button"]');
+            if (!at) { clearInterval(iv); cover.style.display = 'none'; camToast('找不到相机键'); return; }
+            document.documentElement.classList.add('wtm-campending');
+            at.click();
+            var tries = 0;
+            var iv2 = setInterval(function () {
+              tries++;
+              var items = document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]');
+              for (var m = 0; m < items.length; m++) {
+                var tx = (items[m].textContent || '').trim();
+                if (tx.indexOf('相机') >= 0 || /camera/i.test(tx)) {
+                  clearInterval(iv2);
+                  items[m].click();
+                  setTimeout(function () { document.documentElement.classList.remove('wtm-campending'); }, 450);
+                  return;
+                }
               }
-            }
-            if (tries > 40) { clearInterval(iv); document.documentElement.classList.remove('wtm-campending'); }
-          }, 30);
-        }, 450);
-        setTimeout(function () {
-          try {
-            var vv = camPickVideo();
-            var tt = vv && vv.srcObject ? vv.srcObject.getVideoTracks()[0] : null;
-            var st = (tt && tt.getSettings) ? tt.getSettings() : {};
-            var dl = document.querySelectorAll('video');
-            var onCam = !!document.querySelector('[data-wtm-cam]');
-            camToast('当前: ' + (st.facingMode || '未知') + (onCam ? '' : ' (相机没打开)'));
-          } catch (x) {}
-        }, 3400);
+              if (tries > 40) { clearInterval(iv2); document.documentElement.classList.remove('wtm-campending'); }
+            }, 30);
+            return;
+          }
+          // 已重开：等新相机画面回来（video 有尺寸且已出帧）再撤遮罩
+          var vv = camPickVideo();
+          var ready = !!(vv && vv.readyState >= 2 && vv.videoWidth > 0);
+          if (ready || Date.now() - tStart > 4500) {
+            clearInterval(iv);
+            cover.style.display = 'none';
+            try {
+              var tt = vv && vv.srcObject ? vv.srcObject.getVideoTracks()[0] : null;
+              var st = (tt && tt.getSettings) ? tt.getSettings() : {};
+              camToast('当前: ' + (st.facingMode || '未知') + (vv ? '' : ' (相机没打开)'));
+            } catch (x) {}
+          }
+        }, 60);
       });
       document.body.appendChild(btn);
     }
