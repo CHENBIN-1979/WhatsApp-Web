@@ -577,3 +577,12 @@ html.wtm #wtm-cam-modes {
 }
 html.wtm #wtm-cam-modes span { padding: 9px 18px !important; border-radius: 22px !important; }
 html.wtm #wtm-cam-modes span.on { background: #2f2f2f !important; }
+/* 相机键/相册键要借道 WA 的附件菜单才能进相机：这期间附件卡片别闪出来 */
+html.wtm.wtm-campending [data-wtm-attach-card],
+html.wtm.wtm-campending [data-wtm-attach-list] { visibility: hidden !important; opacity: 0 !important; }
+/* 录像中：快门变成红色方块（原版风格） */
+html.wtm.wtm-cam-rec [data-wtm-cam] [data-wtm-cam-shutter] {
+  background: #ea0038 !important; border-radius: 16px !important;
+  width: 58px !important; height: 58px !important; min-width: 58px !important; min-height: 58px !important;
+  bottom: 114px !important;
+}
