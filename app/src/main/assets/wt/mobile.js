@@ -88,6 +88,9 @@
       try { enhanceMenu(); } catch (x) {}
       try { ensureCommunityMenuBtn(); } catch (x) {}
       try { fitMedia(); } catch (x) {}
+      // 相机：轮询也补一次（enhanceCamera 原先只在 MutationObserver 里调，第二次打开时
+      // 弹窗稳定后再没有 mutation → 快门标记/按钮补不上去）
+      try { enhanceCamera(); } catch (x) {}
       try { clampOverlays(); } catch (x) {}
       last.main = mainNow;
     } catch (e) { /* 页面切换瞬间选择器可能落空 */ }
@@ -505,29 +508,153 @@
       var r = vids[i].getBoundingClientRect();
       if (r.width > 120 && r.height > 120) { vid = vids[i]; break; }
     }
-    var btn = document.getElementById('wtm-flip-btn');
-    if (!vid) { if (btn) btn.remove(); return; }
-    if (btn) return;
-    btn = document.createElement('div');
-    btn.id = 'wtm-flip-btn';
-    btn.setAttribute('role', 'button');
-    btn.title = '翻转摄像头';
-    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="' + FLIP_PATH + '"/></svg>';
-    btn.addEventListener('click', function (e) {
-      e.preventDefault(); e.stopPropagation();
-      _wtmFacing = _wtmFacing === 'environment' ? 'user' : 'environment';
-      var v = null, vs = document.querySelectorAll('video');
-      for (var k = 0; k < vs.length; k++) {
-        var rr = vs[k].getBoundingClientRect();
-        if (rr.width > 120 && rr.height > 120) { v = vs[k]; break; }
+    var OURS = ['wtm-flip-btn', 'wtm-cam-close', 'wtm-cam-torch', 'wtm-cam-gallery', 'wtm-cam-modes'];
+    if (!vid) {
+      for (var z = 0; z < OURS.length; z++) { var o = document.getElementById(OURS[z]); if (o) o.remove(); }
+      return;
+    }
+    // 相机弹窗 = 从 video 往上第一个含标题(h1..h6)的祖先（实测 = 那个 absolute 的「拍照」弹窗）
+    var dlg = null, p = vid;
+    while (p && p !== document.body) {
+      if (p.querySelector && p.querySelector('h1,h2,h3,h4,h5,h6')) { dlg = p; break; }
+      p = p.parentElement;
+    }
+    if (dlg) {
+      if (dlg.getAttribute('data-wtm-cam') !== '1') dlg.setAttribute('data-wtm-cam', '1');
+      // 祖先若带 transform（WA 容器动画残留 → 营地包含块），fixed 的取景/按钮就会相对它定位：
+      // 实测 video 盒子跑到 [-14,1,412,683]（右边一条黑边）。同一个坑，清掉。
+      try { clearTrapAncestors(dlg); } catch (x) {}
+      var head = dlg.querySelector('header');
+      if (head && head.getAttribute('data-wtm-cam-head') !== '1') head.setAttribute('data-wtm-cam-head', '1');
+      // 底部那条灰底控件栏：整行宽、高 60~140、在半屏以下、有实底
+      if (!dlg.querySelector('[data-wtm-cam-bar]')) {
+        var ds = dlg.querySelectorAll('div'), vw0 = window.innerWidth, vh0 = window.innerHeight;
+        for (var k = 0; k < ds.length; k++) {
+          var kb = ds[k].getBoundingClientRect();
+          if (Math.abs(kb.width - vw0) < 6 && kb.height > 50 && kb.height < 150 && kb.top > vh0 * 0.55) {
+            var bg = getComputedStyle(ds[k]).backgroundColor;
+            if (bg && bg !== 'rgba(0, 0, 0, 0)') { ds[k].setAttribute('data-wtm-cam-bar', '1'); break; }
+          }
+        }
       }
-      if (!v || !v.srcObject) return;
-      try { v.srcObject.getTracks().forEach(function (t) { t.stop(); }); } catch (x) {}
-      navigator.mediaDevices.getUserMedia({ video: true, audio: false }).then(function (s) {
-        v.srcObject = s;
-      }).catch(function () {});
-    });
-    document.body.appendChild(btn);
+      // 取景层：从 video 一路到 dialog 的祖先（含自拍镜像那层 scaleX(-1)）都撑成满屏。
+      // 镜像层的 transform 会成为 fixed 的包含块 → video 用 position:fixed 会算出 -87 偏移（右侧黑边），
+      // 所以改成整条链 absolute + 100vw×100vh。
+      var stg = vid;
+      while (stg && stg !== dlg) { if (stg.getAttribute('data-wtm-cam-stage') !== '1') stg.setAttribute('data-wtm-cam-stage', '1'); stg = stg.parentElement; }
+      // 快门（WA 自己的「拍照」键，60x60 方圆形）
+      if (!dlg.querySelector('[data-wtm-cam-shutter]')) {
+        var bs = dlg.querySelectorAll('button, [role="button"]');
+        for (var b = 0; b < bs.length; b++) {
+          if (head && head.contains(bs[b])) continue;
+          var q = bs[b].getBoundingClientRect();
+          if (q.width >= 40 && q.width <= 96 && Math.abs(q.width - q.height) < 8) { bs[b].setAttribute('data-wtm-cam-shutter', '1'); break; }
+        }
+      }
+    }
+
+    // 「译」悬浮球 z-index 极高（2147483000），会浮在取景画面上 → 相机打开时藏掉（clampOverlays 那边也要认这个状态）
+    var fab0 = document.querySelector('.wtrans-compose-btn');
+    if (fab0 && fab0.style.display !== 'none') fab0.style.display = 'none';
+
+    // ---- 右上：手电筒（只有设备支持 torch 才出现；WA 网页版没有这个键）----
+    var track = null;
+    try { track = vid.srcObject && vid.srcObject.getVideoTracks ? vid.srcObject.getVideoTracks()[0] : null; } catch (x) {}
+    var caps = null;
+    try { caps = track && track.getCapabilities ? track.getCapabilities() : null; } catch (x) {}
+    var canTorch = !!(caps && caps.torch);
+    var tb = document.getElementById('wtm-cam-torch');
+    if (!canTorch) { if (tb) tb.remove(); }
+    else if (!tb) {
+      tb = document.createElement('div');
+      tb.id = 'wtm-cam-torch';
+      tb.setAttribute('role', 'button');
+      tb.title = '手电筒';
+      tb.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 2h10v3H7z"/><path fill="currentColor" d="M8 6h8l1 3v12H7V9z"/><path id="wtm-cam-torch-off" d="M4 4l16 16" stroke="#fff" stroke-width="2" fill="none"/></svg>';
+      tb.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var t = null, vs = document.querySelectorAll('video');
+        for (var k = 0; k < vs.length; k++) if (vs[k].srcObject && vs[k].getBoundingClientRect().width > 120) { t = vs[k].srcObject.getVideoTracks()[0]; break; }
+        if (!t || !t.applyConstraints) return;
+        var on = tb.getAttribute('data-on') === '1';
+        try { t.applyConstraints({ advanced: [{ torch: !on }] }); tb.setAttribute('data-on', on ? '0' : '1'); } catch (x) {}
+      });
+      document.body.appendChild(tb);
+    }
+
+    // ---- 左上：关闭（点 WA 自己那个藏在 header 里的关闭键）----
+    if (!document.getElementById('wtm-cam-close')) {
+      var cb = document.createElement('div');
+      cb.id = 'wtm-cam-close';
+      cb.setAttribute('role', 'button');
+      cb.title = '关闭';
+      cb.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>';
+      cb.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var h = document.querySelector('[data-wtm-cam] header button');
+        if (h) h.click();
+      });
+      document.body.appendChild(cb);
+    }
+
+    // ---- 左下：相册（原版是最近照片缩略图条，WebView 拿不到系统相册；
+    //      做成打开 WA 的「照片和视频」选择器，功能最接近）----
+    if (!document.getElementById('wtm-cam-gallery')) {
+      var gb = document.createElement('div');
+      gb.id = 'wtm-cam-gallery';
+      gb.setAttribute('role', 'button');
+      gb.title = '相册';
+      gb.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3 3.5-4.5 4.5 6H5l3.5-4.5z"/></svg>';
+      gb.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var h = document.querySelector('[data-wtm-cam] header button');
+        if (h) h.click();
+        setTimeout(function () {
+          var at = document.querySelector('#main footer [data-wtm-role="attach"] button, #main footer [data-wtm-role="attach"] [role="button"]');
+          if (at) at.click();
+          setTimeout(function () {
+            var items = document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]');
+            for (var m = 0; m < items.length; m++) {
+              var tx = (items[m].textContent || '').trim();
+              if (tx.indexOf('照片') >= 0 || /photos/i.test(tx)) { items[m].click(); return; }
+            }
+          }, 300);
+        }, 250);
+      });
+      document.body.appendChild(gb);
+    }
+
+    // ---- 底部黑条：原版「视频 / 照片 / 视频留言」，照片是选中态 ----
+    if (!document.getElementById('wtm-cam-modes')) {
+      var md = document.createElement('div');
+      md.id = 'wtm-cam-modes';
+      md.innerHTML = '<span>视频</span><span class="on">照片</span><span>视频留言</span>';
+      document.body.appendChild(md);
+    }
+
+    // ---- 右下：翻转（沿用原来的 #wtm-flip-btn，位置/样式在 css 里改成原版圆钮）----
+    if (!document.getElementById('wtm-flip-btn')) {
+      var btn = document.createElement('div');
+      btn.id = 'wtm-flip-btn';
+      btn.setAttribute('role', 'button');
+      btn.title = '翻转摄像头';
+      btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="' + FLIP_PATH + '"/></svg>';
+      btn.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        _wtmFacing = _wtmFacing === 'environment' ? 'user' : 'environment';
+        var v = null, vs = document.querySelectorAll('video');
+        for (var k = 0; k < vs.length; k++) {
+          var rr = vs[k].getBoundingClientRect();
+          if (rr.width > 120 && rr.height > 120) { v = vs[k]; break; }
+        }
+        if (!v || !v.srcObject) return;
+        try { v.srcObject.getTracks().forEach(function (t) { t.stop(); }); } catch (x) {}
+        navigator.mediaDevices.getUserMedia({ video: true, audio: false }).then(function (s) {
+          v.srcObject = s;
+        }).catch(function () {});
+      });
+      document.body.appendChild(btn);
+    }
   }
 
   // ---- 录音界面（v0.5.10）----
@@ -793,7 +920,7 @@
     // 面板开着就把它藏起来，关掉自动回来；用户拖过的位置不动。
     var fab = document.querySelector('.wtrans-compose-btn');
     if (fab) {
-      var wantHide = !!document.querySelector('[data-testid="chat-modal"]');
+      var wantHide = !!document.querySelector('[data-testid="chat-modal"]') || !!document.querySelector('[data-wtm-cam]');
       if (wantHide !== (fab.style.display === 'none')) fab.style.display = wantHide ? 'none' : '';
     }
   }
